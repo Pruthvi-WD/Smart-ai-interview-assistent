@@ -83,22 +83,18 @@ export function useSpeechSynthesis() {
       utterance.onend = () => {
         setIsSpeaking(false);
         setIsPaused(false);
-        if (activeCallbackRef.current) {
-          activeCallbackRef.current();
-          activeCallbackRef.current = null;
-        }
-        onEnd?.();
+        const cb = activeCallbackRef.current;
+        activeCallbackRef.current = null;
+        cb?.();
       };
 
       utterance.onerror = (e) => {
         console.warn("Speech synthesis error:", e);
         setIsSpeaking(false);
         setIsPaused(false);
-        if (activeCallbackRef.current) {
-          activeCallbackRef.current();
-          activeCallbackRef.current = null;
-        }
-        onEnd?.();
+        const cb = activeCallbackRef.current;
+        activeCallbackRef.current = null;
+        cb?.();
       };
 
       activeCallbackRef.current = onEnd || null;
@@ -111,14 +107,11 @@ export function useSpeechSynthesis() {
   );
 
   const stop = useCallback(() => {
+    activeCallbackRef.current = null;
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
       setIsSpeaking(false);
       setIsPaused(false);
-      if (activeCallbackRef.current) {
-        activeCallbackRef.current();
-        activeCallbackRef.current = null;
-      }
     }
   }, []);
 

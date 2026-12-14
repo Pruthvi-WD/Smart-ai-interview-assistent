@@ -1,6 +1,6 @@
 {
   "name": "AI Smart Interview Assistant",
-  "description": "Executive mock interview platform with optical lip-movement speaker isolation, on-device NLP meeting minutes, and calibrated Easy/Medium/Hard domain tracks.",
+  "description": "Mock interview practice platform with spoken question prompts, local browser camera preview, and Gemini-powered answer scoring across Easy/Medium/Hard domain tracks.",
   "requestFramePermissions": [
     "camera",
     "microphone"

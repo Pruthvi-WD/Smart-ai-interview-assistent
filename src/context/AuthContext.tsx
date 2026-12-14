@@ -18,33 +18,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      setUser(user);
-      if (user) {
-        const path = `users/${user.uid}`;
-        try {
-          const userDoc = await getDoc(doc(db, 'users', user.uid));
-          if (userDoc.exists()) {
-            setProfile(userDoc.data());
-          } else {
-            const newProfile = {
+      try {
+        setUser(user);
+        if (user) {
+          const path = `users/${user.uid}`;
+          try {
+            const userDoc = await getDoc(doc(db, 'users', user.uid));
+            if (userDoc.exists()) {
+              setProfile(userDoc.data());
+            } else {
+              const newProfile = {
+                uid: user.uid,
+                email: user.email || '',
+                displayName: user.displayName || 'Candidate',
+                photoURL: user.photoURL || '',
+                createdAt: new Date().toISOString(),
+                totalInterviews: 0,
+                averageScore: 0
+              };
+              await setDoc(doc(db, 'users', user.uid), newProfile);
+              setProfile(newProfile);
+            }
+          } catch (error) {
+            try {
+              handleFirestoreError(error, OperationType.WRITE, path);
+            } catch {
+              // Error already logged by handleFirestoreError; fall back to basic auth profile
+            }
+            setProfile({
               uid: user.uid,
               email: user.email || '',
               displayName: user.displayName || 'Candidate',
               photoURL: user.photoURL || '',
-              createdAt: new Date().toISOString(),
-              totalInterviews: 0,
-              averageScore: 0
-            };
-            await setDoc(doc(db, 'users', user.uid), newProfile);
-            setProfile(newProfile);
+            });
           }
-        } catch (error) {
-          handleFirestoreError(error, OperationType.WRITE, path);
+        } else {
+          setProfile(null);
         }
-      } else {
-        setProfile(null);
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     });
 
     return unsubscribe;

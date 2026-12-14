@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { db, handleFirestoreError, OperationType } from "@/lib/firebase";
-import { collection, query, where, orderBy, onSnapshot } from "firebase/firestore";
+import { collection, query, where, limit, onSnapshot } from "firebase/firestore";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Briefcase, Calendar, ChevronRight, Loader2, ArrowLeft, RefreshCw, Trophy, ShieldCheck, Sparkles, Layers, Activity } from "lucide-react";
@@ -9,35 +9,49 @@ import { useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
 
 export default function HistoryPage() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [interviews, setInterviews] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
   useEffect(() => {
+    if (authLoading) return;
+
     if (!user) {
+      setInterviews([]);
       setLoading(false);
       return;
     }
 
+    setLoading(true);
     const path = "interviews";
     const q = query(
       collection(db, path),
       where("userId", "==", user.uid),
-      orderBy("createdAt", "desc")
+      limit(50)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const data = snapshot.docs
+        .map(doc => ({ id: doc.id, ...doc.data() }))
+        .sort((a: any, b: any) => {
+          const aTime = new Date(a.createdAt || 0).getTime();
+          const bTime = new Date(b.createdAt || 0).getTime();
+          return bTime - aTime;
+        });
       setInterviews(data);
       setLoading(false);
     }, (error) => {
-      handleFirestoreError(error, OperationType.LIST, path);
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch {
+        // Already logged by handleFirestoreError
+      }
       setLoading(false);
     });
 
     return unsubscribe;
-  }, [user]);
+  }, [user, authLoading]);
 
   if (loading) {
     return (
@@ -129,23 +143,23 @@ export default function HistoryPage() {
                   <span>•</span>
                   <span className="text-emerald-400 flex items-center gap-1 font-mono">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    On-Device Confidential
+                    Saved to account
                   </span>
                 </div>
               </div>
 
               <div className="flex items-center gap-5 self-end md:self-center">
-                {interview.overallScore !== undefined && (
-                  <div className="text-right">
-                    <div className="text-2xl font-black font-heading text-emerald-400">
-                      {interview.overallScore}%
-                    </div>
-                    <div className="text-[10px] uppercase font-mono text-slate-400 font-semibold">
-                      Composite Score
-                    </div>
+                <div className="text-right">
+                  <div className="text-2xl font-black font-heading text-emerald-400">
+                    {typeof interview.overallScore === "number"
+                      ? `${interview.overallScore}%`
+                      : "Not scored"}
                   </div>
-                )}
-                
+                  <div className="text-[10px] uppercase font-mono text-slate-400 font-semibold">
+                    Composite Score
+                  </div>
+                </div>
+
                 <div className="w-10 h-10 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-slate-300 group-hover:bg-emerald-500/20 group-hover:text-emerald-300 group-hover:border-emerald-400/40 transition-all">
                   <ChevronRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
                 </div>

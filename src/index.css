@@ -225,7 +225,7 @@
   animation: orb-spin-slow 25s linear infinite;
 }
 
-/* Biometric HUD Reticle and Radar animations */
+/* Camera HUD Frame animations */
 @keyframes hud-sweep {
   0% { transform: translateY(-100%); opacity: 0; }
   50% { opacity: 0.85; }

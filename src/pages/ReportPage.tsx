@@ -4,22 +4,54 @@ import { db, handleFirestoreError, OperationType, signInWithGoogle } from "@/lib
 import { doc, getDoc } from "firebase/firestore";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { 
-  Trophy, CheckCircle2, AlertCircle, ArrowLeft, 
-  Share2, Download, RefreshCw, MessageSquare, BrainCircuit,
-  Sparkles, Mail, Copy, Check, ShieldCheck, ListTodo,
-  Calendar, Briefcase, FileText, ChevronRight, Send, Activity, Volume2
+import {
+  CheckCircle2,
+  AlertCircle,
+  ArrowLeft,
+  RefreshCw,
+  MessageSquare,
+  BrainCircuit,
+  Mail,
+  Copy,
+  Check,
+  ShieldCheck,
+  ListTodo,
+  Calendar,
+  Briefcase,
 } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
-import { 
-  Radar, RadarChart, PolarGrid, PolarAngleAxis, 
-  ResponsiveContainer, LineChart, Line, XAxis, YAxis, 
-  Tooltip 
+import {
+  Radar,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  ResponsiveContainer,
 } from "recharts";
 import confetti from "canvas-confetti";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
-import { generateLocalMinutes, generateFollowUpEmails, MeetingMinutes, EmailTemplate, ActionItem } from "@/lib/onDeviceNLP";
+import {
+  generateLocalMinutes,
+  generateFollowUpEmails,
+  type MeetingMinutes,
+  type EmailTemplate,
+  type ActionItem,
+} from "@/lib/onDeviceNLP";
+import { countFillerWords } from "@/shared/tracks";
+
+interface SavedQuestion {
+  id?: string;
+  text: string;
+  type?: string;
+  answer?: string;
+  evaluation?: {
+    score?: number;
+    feedback?: string;
+    strengths?: string[] | string;
+    weaknesses?: string[] | string;
+    improvementTips?: string[] | string;
+    starMethodCheck?: boolean;
+  };
+}
 
 export default function ReportPage() {
   const { id } = useParams();
@@ -28,10 +60,13 @@ export default function ReportPage() {
   const [interview, setInterview] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  
-  // Tab state for minutes & emails
-  const [activeReportTab, setActiveReportTab] = useState<"analysis" | "minutes" | "emails">("analysis");
-  const [selectedEmailTemplate, setSelectedEmailTemplate] = useState<"candidate_thank_you" | "interviewer_debrief" | "action_items">("candidate_thank_you");
+
+  const [activeReportTab, setActiveReportTab] = useState<"analysis" | "minutes" | "emails">(
+    "analysis"
+  );
+  const [selectedEmailTemplate, setSelectedEmailTemplate] = useState<
+    "candidate_thank_you" | "interviewer_debrief" | "action_items"
+  >("candidate_thank_you");
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [emailSubject, setEmailSubject] = useState("");
   const [emailBody, setEmailBody] = useState("");
@@ -42,18 +77,15 @@ export default function ReportPage() {
   useEffect(() => {
     const fetchInterview = async () => {
       if (!id) return;
-      
-      // Wait until Auth finishes initializing
       if (authLoading) return;
 
       if (!user) {
         setLoading(false);
-        setErrorMessage("Please sign in to access your confidential interview scorecard.");
+        setErrorMessage("Please sign in to access your interview scorecard.");
         return;
       }
 
       try {
-        const path = `interviews/${id}`;
         const docSnap = await getDoc(doc(db, "interviews", id));
         if (docSnap.exists()) {
           const data = docSnap.data();
@@ -66,33 +98,35 @@ export default function ReportPage() {
 
           setInterview(data);
 
-          const qList = Array.isArray(data.questions)
+          const qList: SavedQuestion[] = Array.isArray(data.questions)
             ? data.questions
-            : typeof data.questions === 'object' && data.questions !== null
+            : typeof data.questions === "object" && data.questions !== null
             ? Object.values(data.questions)
             : [];
 
           const jobTitle = data.jobTitle || "Software Engineer";
           const subject = data.subject || "Software Engineering & Architecture";
           const difficulty = data.difficulty || "medium";
-          const overallScore = data.overallScore ?? 82;
+          const overallScore =
+            typeof data.overallScore === "number" && Number.isFinite(data.overallScore)
+              ? data.overallScore
+              : null;
 
-          // Generate on-device minutes and follow-up emails
           const generatedMinutes = generateLocalMinutes(jobTitle, subject, difficulty, qList);
           setMinutes(generatedMinutes);
           setLocalActionItems(generatedMinutes.actionItems);
 
           const strengths = qList
-            .flatMap((q: any) => {
+            .flatMap((q) => {
               const s = q?.evaluation?.strengths;
-              return Array.isArray(s) ? s : typeof s === 'string' ? [s] : [];
+              return Array.isArray(s) ? s : typeof s === "string" ? [s] : [];
             })
             .filter(Boolean);
 
           const weaknesses = qList
-            .flatMap((q: any) => {
+            .flatMap((q) => {
               const w = q?.evaluation?.weaknesses;
-              return Array.isArray(w) ? w : typeof w === 'string' ? [w] : [];
+              return Array.isArray(w) ? w : typeof w === "string" ? [w] : [];
             })
             .filter(Boolean);
 
@@ -119,29 +153,35 @@ export default function ReportPage() {
         }
       } catch (err: any) {
         console.error("Error fetching report:", err);
-        handleFirestoreError(err, OperationType.GET, `interviews/${id}`);
+        try {
+          handleFirestoreError(err, OperationType.GET, `interviews/${id}`);
+        } catch {
+          // Structured error already logged
+        }
         setErrorMessage("Failed to load interview report. Please check your credentials.");
       } finally {
         setLoading(false);
       }
     };
 
-    fetchInterview();
+    void fetchInterview();
   }, [id, user, authLoading, profile]);
 
   useEffect(() => {
-    if (interview?.overallScore && interview.overallScore >= 75) {
+    if (typeof interview?.overallScore === "number" && interview.overallScore >= 75) {
       confetti({
         particleCount: 80,
         spread: 70,
-        origin: { y: 0.6 }
+        origin: { y: 0.6 },
       });
     }
   }, [interview]);
 
-  const handleTemplateChange = (templateId: "candidate_thank_you" | "interviewer_debrief" | "action_items") => {
+  const handleTemplateChange = (
+    templateId: "candidate_thank_you" | "interviewer_debrief" | "action_items"
+  ) => {
     setSelectedEmailTemplate(templateId);
-    const found = emailTemplates.find(t => t.id === templateId);
+    const found = emailTemplates.find((t) => t.id === templateId);
     if (found) {
       setEmailSubject(found.subject);
       setEmailBody(found.body);
@@ -150,15 +190,15 @@ export default function ReportPage() {
 
   const handleCopyEmail = () => {
     const fullText = `Subject: ${emailSubject}\n\n${emailBody}`;
-    navigator.clipboard.writeText(fullText);
+    void navigator.clipboard.writeText(fullText);
     setCopiedEmail(true);
     toast.success("Follow-up email copied to clipboard!");
     setTimeout(() => setCopiedEmail(false), 2500);
   };
 
   const toggleActionItem = (itemId: string) => {
-    setLocalActionItems(prev => 
-      prev.map(item => item.id === itemId ? { ...item, completed: !item.completed } : item)
+    setLocalActionItems((prev) =>
+      prev.map((item) => (item.id === itemId ? { ...item, completed: !item.completed } : item))
     );
   };
 
@@ -166,7 +206,9 @@ export default function ReportPage() {
     return (
       <div className="flex flex-col items-center justify-center min-h-[80vh] space-y-4 pt-28">
         <RefreshCw className="w-10 h-10 animate-spin text-emerald-400" />
-        <p className="text-lg font-bold text-white font-heading">Compiling Executive Performance Scorecard...</p>
+        <p className="text-lg font-bold text-white font-heading">
+          Compiling Performance Scorecard...
+        </p>
       </div>
     );
   }
@@ -183,15 +225,25 @@ export default function ReportPage() {
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
           {!user ? (
-            <Button onClick={() => signInWithGoogle()} className="glow-btn-primary rounded-2xl px-8 h-12 font-black">
+            <Button
+              onClick={() => void signInWithGoogle()}
+              className="glow-btn-primary rounded-2xl px-8 h-12 font-black"
+            >
               Sign In with Google
             </Button>
           ) : (
-            <Button onClick={() => navigate('/dashboard')} className="glow-btn-primary rounded-2xl px-8 h-12 font-black">
+            <Button
+              onClick={() => navigate("/dashboard")}
+              className="glow-btn-primary rounded-2xl px-8 h-12 font-black"
+            >
               Return to Studio Cockpit
             </Button>
           )}
-          <Button variant="outline" onClick={() => navigate('/history')} className="glass-panel border-white/10 rounded-2xl px-6 h-12 font-bold text-white">
+          <Button
+            variant="outline"
+            onClick={() => navigate("/history")}
+            className="glass-panel border-white/10 rounded-2xl px-6 h-12 font-bold text-white"
+          >
             View All Records
           </Button>
         </div>
@@ -199,63 +251,100 @@ export default function ReportPage() {
     );
   }
 
-  const score = interview.overallScore ?? 82;
-  const questionsList: any[] = Array.isArray(interview?.questions)
+  const hasScore =
+    typeof interview.overallScore === "number" && Number.isFinite(interview.overallScore);
+  const score: number | null = hasScore ? interview.overallScore : null;
+
+  const questionsList: SavedQuestion[] = Array.isArray(interview?.questions)
     ? interview.questions
-    : interview?.questions && typeof interview.questions === 'object'
+    : interview?.questions && typeof interview.questions === "object"
     ? Object.values(interview.questions)
     : [];
 
   const strengths = questionsList
-    .flatMap((q: any) => {
+    .flatMap((q) => {
       const s = q?.evaluation?.strengths;
-      return Array.isArray(s) ? s : typeof s === 'string' ? [s] : [];
+      return Array.isArray(s) ? s : typeof s === "string" ? [s] : [];
     })
     .filter(Boolean);
 
   const weaknesses = questionsList
-    .flatMap((q: any) => {
+    .flatMap((q) => {
       const w = q?.evaluation?.weaknesses;
-      return Array.isArray(w) ? w : typeof w === 'string' ? [w] : [];
+      return Array.isArray(w) ? w : typeof w === "string" ? [w] : [];
     })
     .filter(Boolean);
 
-  const radarData = [
-    { subject: 'Technical Precision', A: Math.min(100, Math.max(60, score + 4)), fullMark: 100 },
-    { subject: 'STAR Structure', A: Math.min(100, Math.max(55, score - 3)), fullMark: 100 },
-    { subject: 'Confidence & Demeanor', A: Math.min(100, Math.max(70, score + 6)), fullMark: 100 },
-    { subject: 'Pacing & Articulation', A: Math.min(100, Math.max(65, score + 1)), fullMark: 100 },
-    { subject: 'Architectural Depth', A: Math.min(100, Math.max(50, score - 6)), fullMark: 100 },
-  ];
+  // Compute all 5 radar metrics directly from saved answers and evaluations
+  const answeredQuestions = questionsList.filter(
+    (q) => typeof q.answer === "string" && q.answer.trim().length > 0
+  );
+  const evaluatedScores = questionsList
+    .map((q) => q?.evaluation?.score)
+    .filter((s): s is number => typeof s === "number" && Number.isFinite(s));
 
-  const emotionTimeline = [
-    { time: '0s', confidence: 75 },
-    { time: '30s', confidence: 82 },
-    { time: '60s', confidence: 88 },
-    { time: '90s', confidence: 85 },
-    { time: '120s', confidence: 94 },
+  const averageAnswerScore =
+    evaluatedScores.length > 0
+      ? Math.round(evaluatedScores.reduce((acc, s) => acc + s, 0) / evaluatedScores.length)
+      : 0;
+
+  const starUsage =
+    answeredQuestions.length > 0
+      ? Math.round(
+          (answeredQuestions.filter((q) => q?.evaluation?.starMethodCheck === true).length /
+            answeredQuestions.length) *
+            100
+        )
+      : 0;
+
+  const completionScore =
+    questionsList.length > 0
+      ? Math.round((answeredQuestions.length / questionsList.length) * 100)
+      : 0;
+
+  const wordCounts = answeredQuestions.map((q) =>
+    (q.answer || "").trim().split(/\s+/).filter(Boolean).length
+  );
+  const totalWords = wordCounts.reduce((acc, n) => acc + n, 0);
+  const avgWordCount = answeredQuestions.length > 0 ? totalWords / answeredQuestions.length : 0;
+  const answerDepth = Math.max(0, Math.min(100, Math.round((avgWordCount / 150) * 100)));
+
+  const totalFillers = answeredQuestions.reduce(
+    (acc, q) => acc + countFillerWords(q.answer || ""),
+    0
+  );
+  const fillersPer100Words = totalWords > 0 ? (totalFillers / totalWords) * 100 : 0;
+  const fillerControl =
+    totalWords > 0 ? Math.max(0, Math.min(100, Math.round(100 - fillersPer100Words * 10))) : 0;
+
+  const radarData = [
+    { subject: "Average answer score", A: averageAnswerScore, fullMark: 100 },
+    { subject: "STAR usage", A: starUsage, fullMark: 100 },
+    { subject: "Completion", A: completionScore, fullMark: 100 },
+    { subject: "Answer depth", A: answerDepth, fullMark: 100 },
+    { subject: "Filler control", A: fillerControl, fullMark: 100 },
   ];
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-28 pb-20 space-y-8">
-      {/* Top Header with Back Navigation */}
+      {/* Top Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-6 border-b border-white/10">
         <div>
           <div className="flex items-center gap-2 mb-2">
-            <Button 
-              variant="ghost" 
-              size="sm" 
-              onClick={() => navigate('/dashboard')}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => navigate("/dashboard")}
               className="-ml-2 text-slate-400 hover:text-white font-bold text-xs flex items-center gap-1.5 rounded-xl"
             >
               <ArrowLeft className="w-4 h-4 text-emerald-400" />
               Back to Studio Cockpit
             </Button>
             <span className="text-white/20">•</span>
-            <Button 
-              variant="ghost" 
-              size="sm" 
-              onClick={() => navigate('/history')}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => navigate("/history")}
               className="text-slate-400 hover:text-white font-bold text-xs rounded-xl"
             >
               Session Records
@@ -267,30 +356,46 @@ export default function ReportPage() {
           <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-slate-400 font-medium">
             <span className="flex items-center gap-1.5 text-emerald-300 font-semibold">
               <Briefcase className="w-3.5 h-3.5 text-emerald-400" />
-              {interview.subject || "Software Engineering"}
+              {interview.subject || "Software Engineering & Architecture"}
             </span>
             <span>•</span>
             <span className="flex items-center gap-1.5 font-mono">
               <Calendar className="w-3.5 h-3.5" />
-              {new Date(interview.createdAt || Date.now()).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+              {new Date(interview.createdAt || Date.now()).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+                year: "numeric",
+              })}
             </span>
             <span>•</span>
-            <Badge className={`text-[10px] font-mono font-bold uppercase px-2.5 py-0.5 ${
-              interview.difficulty === "easy" ? "border-emerald-500/40 text-emerald-300 bg-emerald-500/20" :
-              interview.difficulty === "hard" ? "border-amber-500/40 text-amber-300 bg-amber-500/20" :
-              "border-purple-500/40 text-purple-300 bg-purple-500/20"
-            }`}>
+            <Badge
+              className={`text-[10px] font-mono font-bold uppercase px-2.5 py-0.5 ${
+                interview.difficulty === "easy"
+                  ? "border-emerald-500/40 text-emerald-300 bg-emerald-500/20"
+                  : interview.difficulty === "hard"
+                  ? "border-amber-500/40 text-amber-300 bg-amber-500/20"
+                  : "border-purple-500/40 text-purple-300 bg-purple-500/20"
+              }`}
+            >
               {interview.difficulty || "medium"} Mode
             </Badge>
           </div>
         </div>
 
         <div className="flex items-center gap-3">
-          <Button 
-            variant="outline" 
+          <Button
+            variant="outline"
             onClick={() => {
-              const mockId = Math.random().toString(36).substring(7);
-              navigate(`/interview/${mockId}?title=${encodeURIComponent(interview.jobTitle)}&desc=${encodeURIComponent(interview.jobDescription || '')}&subject=${encodeURIComponent(interview.subject || '')}&difficulty=${encodeURIComponent(interview.difficulty || 'medium')}`);
+              const newId = crypto.randomUUID();
+              navigate(
+                `/interview/${newId}?title=${encodeURIComponent(
+                  interview.jobTitle || "Software Engineer"
+                )}&desc=${encodeURIComponent(
+                  interview.jobDescription || ""
+                )}&subject=${encodeURIComponent(
+                  interview.subject || ""
+                )}&difficulty=${encodeURIComponent(interview.difficulty || "medium")}`
+              );
             }}
             className="glass-panel rounded-2xl border-white/10 hover:border-emerald-400/40 font-bold text-white text-xs sm:text-sm h-11 px-5"
           >
@@ -306,66 +411,86 @@ export default function ReportPage() {
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
             <div className="space-y-3 max-w-lg">
               <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-mono font-bold uppercase px-3 py-1">
-                Executive Readiness Verdict
+                Readiness Summary
               </Badge>
               <h2 className="text-2xl sm:text-3xl font-black text-white font-heading">
-                {score >= 85 ? "Distinguished Master Execution" : score >= 70 ? "Strong Candidate Standing" : "Foundational Execution"}
+                {score === null
+                  ? "Session Not Scored Yet"
+                  : score >= 85
+                  ? "Strong Overall Performance"
+                  : score >= 70
+                  ? "Solid Candidate Standing"
+                  : "Needs Further Practice"}
               </h2>
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                {score >= 85 
-                  ? "Demonstrated exemplary mastery of system architecture tradeoffs, concise STAR structure, and poised camera demeanor under strict countdown pressure."
+                {score === null
+                  ? "This session has no final score recorded yet. Complete all questions to compute an overall score."
+                  : score >= 85
+                  ? "Your answers scored strongly across technical accuracy, structure, and completeness."
                   : score >= 70
-                  ? "Delivered clear, structured answers with strong competency alignment. Focus on deep-dive concurrency and concrete metrics to elevate into top percentile."
-                  : "Good conceptual clarity. Expand concrete metrics, failure handling, and STAR structure to elevate your executive presence."}
+                  ? "You delivered structured responses with solid alignment. Review the itemized feedback below to strengthen depth and edge cases."
+                  : "Review the question-by-question notes below to improve answer completeness, concrete examples, and STAR structure."}
               </p>
             </div>
 
-            {/* Score Ring */}
             <div className="p-6 rounded-3xl glass-panel border border-emerald-500/40 text-center shrink-0 shadow-xl min-w-[160px]">
-              <div className="text-5xl font-black text-emerald-400 tracking-tight font-heading">
-                {score}<span className="text-2xl text-slate-400 font-bold">/100</span>
-              </div>
+              {score !== null ? (
+                <div className="text-5xl font-black text-emerald-400 tracking-tight font-heading">
+                  {score}
+                  <span className="text-2xl text-slate-400 font-bold">/100</span>
+                </div>
+              ) : (
+                <div className="text-2xl font-black text-slate-300 tracking-tight font-heading py-2">
+                  Not scored
+                </div>
+              )}
               <div className="text-[11px] uppercase font-mono font-bold text-muted-foreground tracking-wider mt-1">
                 Composite Score
               </div>
               <div className="mt-3 flex items-center justify-center gap-1.5 text-xs font-mono font-bold text-emerald-400">
                 <ShieldCheck className="w-4 h-4" />
-                Verified On-Device
+                Scored by Gemini
               </div>
             </div>
           </div>
         </div>
 
-        {/* Telemetry Quick Card */}
+        {/* Honest Session Details Card */}
         <div className="lg:col-span-4 glass-panel rounded-3xl p-6 border border-white/10 shadow-xl space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="font-heading font-black text-sm text-white">Telemetry & Security</h3>
-            <Badge className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/30">100% Confidential</Badge>
+            <h3 className="font-heading font-black text-sm text-white">Session Summary</h3>
+            <Badge className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/30">
+              {interview.status === "completed" ? "Completed" : "In Progress"}
+            </Badge>
           </div>
           <div className="space-y-2.5 text-xs">
             <div className="p-3 rounded-2xl bg-black/40 border border-white/[0.06] flex justify-between items-center">
-              <span className="text-slate-400 font-medium">Questions Evaluated</span>
-              <span className="font-bold text-white font-mono">{questionsList.length} Items</span>
+              <span className="text-slate-400 font-medium">Questions Answered</span>
+              <span className="font-bold text-white font-mono">
+                {answeredQuestions.length} / {questionsList.length}
+              </span>
             </div>
             <div className="p-3 rounded-2xl bg-black/40 border border-white/[0.06] flex justify-between items-center">
-              <span className="text-slate-400 font-medium">Lip-Sync Isolation</span>
-              <span className="font-bold text-emerald-400 font-mono">94% Active Match</span>
+              <span className="text-slate-400 font-medium">Average Answer Length</span>
+              <span className="font-bold text-emerald-400 font-mono">
+                {Math.round(avgWordCount)} words
+              </span>
             </div>
             <div className="p-3 rounded-2xl bg-black/40 border border-white/[0.06] flex justify-between items-center">
-              <span className="text-slate-400 font-medium">AI Voice Prompter</span>
-              <span className="font-bold text-emerald-400 font-mono">Voice Synthesized</span>
+              <span className="text-slate-400 font-medium">Filler Words Detected</span>
+              <span className="font-bold text-purple-300 font-mono">{totalFillers}</span>
             </div>
           </div>
         </div>
       </div>
 
       {/* Navigation Sub-Tabs */}
-      <div className="flex items-center gap-2 border-b border-white/10 pb-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
         <button
           onClick={() => setActiveReportTab("analysis")}
           className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 ${
             activeReportTab === "analysis"
-              ? "glow-btn-primary text-black shadow-lg font-black"
+              ? "glow-btn-primary text-white shadow-lg font-black"
               : "text-slate-400 hover:text-white glass-panel border border-white/[0.06]"
           }`}
         >
@@ -377,24 +502,24 @@ export default function ReportPage() {
           onClick={() => setActiveReportTab("minutes")}
           className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 ${
             activeReportTab === "minutes"
-              ? "glow-btn-primary text-black shadow-lg font-black"
+              ? "glow-btn-primary text-white shadow-lg font-black"
               : "text-slate-400 hover:text-white glass-panel border border-white/[0.06]"
           }`}
         >
           <ListTodo className="w-4 h-4" />
-          Executive Minutes & Actions
+          Meeting Minutes & Actions
         </button>
 
         <button
           onClick={() => setActiveReportTab("emails")}
           className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 ${
             activeReportTab === "emails"
-              ? "glow-btn-primary text-black shadow-lg font-black"
+              ? "glow-btn-primary text-white shadow-lg font-black"
               : "text-slate-400 hover:text-white glass-panel border border-white/[0.06]"
           }`}
         >
           <Mail className="w-4 h-4" />
-          Automated Follow-Up Emails
+          Follow-Up Email Drafts
         </button>
       </div>
 
@@ -402,98 +527,128 @@ export default function ReportPage() {
       {activeReportTab === "analysis" && (
         <div className="space-y-8">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Strengths Card */}
             <div className="glass-panel rounded-3xl p-6 sm:p-8 border border-emerald-500/20 space-y-4 shadow-xl">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 flex items-center justify-center text-emerald-400 border border-emerald-500/30">
                   <CheckCircle2 className="w-6 h-6" />
                 </div>
                 <div>
-                  <h3 className="font-heading font-black text-lg text-white">Demonstrated Strengths</h3>
-                  <span className="text-xs text-muted-foreground">Validated competencies across responses</span>
+                  <h3 className="font-heading font-black text-lg text-white">
+                    Demonstrated Strengths
+                  </h3>
+                  <span className="text-xs text-muted-foreground">
+                    From evaluated answers in this session
+                  </span>
                 </div>
               </div>
               <div className="space-y-2.5 pt-2">
                 {strengths.length > 0 ? (
                   strengths.slice(0, 5).map((str: string, i: number) => (
-                    <div key={i} className="p-4 rounded-2xl bg-black/40 border border-white/[0.06] text-xs sm:text-sm font-medium text-slate-200 flex items-start gap-3">
+                    <div
+                      key={i}
+                      className="p-4 rounded-2xl bg-black/40 border border-white/[0.06] text-xs sm:text-sm font-medium text-slate-200 flex items-start gap-3"
+                    >
                       <span className="w-2 h-2 rounded-full bg-emerald-400 mt-1.5 shrink-0" />
                       <span>{str}</span>
                     </div>
                   ))
                 ) : (
-                  <p className="text-xs text-slate-400 italic">Strong technical communication and composure.</p>
+                  <p className="text-xs text-slate-400 italic">No evaluated answers yet.</p>
                 )}
               </div>
             </div>
 
-            {/* Development Areas Card */}
             <div className="glass-panel rounded-3xl p-6 sm:p-8 border border-amber-500/20 space-y-4 shadow-xl">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-2xl bg-amber-500/15 flex items-center justify-center text-amber-400 border border-amber-500/30">
                   <AlertCircle className="w-6 h-6" />
                 </div>
                 <div>
-                  <h3 className="font-heading font-black text-lg text-white">Areas for Refinement</h3>
-                  <span className="text-xs text-muted-foreground">High-impact vectors to level up your delivery</span>
+                  <h3 className="font-heading font-black text-lg text-white">
+                    Areas for Refinement
+                  </h3>
+                  <span className="text-xs text-muted-foreground">
+                    Specific gaps noted during evaluation
+                  </span>
                 </div>
               </div>
               <div className="space-y-2.5 pt-2">
                 {weaknesses.length > 0 ? (
                   weaknesses.slice(0, 5).map((weak: string, i: number) => (
-                    <div key={i} className="p-4 rounded-2xl bg-black/40 border border-white/[0.06] text-xs sm:text-sm font-medium text-slate-200 flex items-start gap-3">
+                    <div
+                      key={i}
+                      className="p-4 rounded-2xl bg-black/40 border border-white/[0.06] text-xs sm:text-sm font-medium text-slate-200 flex items-start gap-3"
+                    >
                       <span className="w-2 h-2 rounded-full bg-amber-400 mt-1.5 shrink-0" />
                       <span>{weak}</span>
                     </div>
                   ))
                 ) : (
-                  <p className="text-xs text-slate-400 italic">Continue practicing rapid edge case articulation under pressure.</p>
+                  <p className="text-xs text-slate-400 italic">No evaluated answers yet.</p>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Charts Row */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-6 glass-panel rounded-3xl p-6 border border-white/10 shadow-xl">
-              <h4 className="text-sm font-heading font-black text-white mb-4">Competency Breakdown</h4>
-              <div className="h-[280px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <RadarChart cx="50%" cy="50%" outerRadius="80%" data={radarData}>
-                    <PolarGrid stroke="rgba(255,255,255,0.12)" />
-                    <PolarAngleAxis dataKey="subject" tick={{ fill: 'rgba(255,255,255,0.7)', fontSize: 11, fontWeight: 600 }} />
-                    <Radar name="Candidate" dataKey="A" stroke="#10b981" fill="#10b981" fillOpacity={0.35} />
-                  </RadarChart>
-                </ResponsiveContainer>
+          {/* Real Computed Radar Breakdown (no fake emotion timeline) */}
+          <div className="glass-panel rounded-3xl p-6 border border-white/10 shadow-xl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+              <div>
+                <h4 className="text-sm font-heading font-black text-white">
+                  Measured Performance Breakdown
+                </h4>
+                <p className="text-xs text-slate-400">
+                  Computed directly from your saved answers, word counts, filler counts, and Gemini
+                  evaluations.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-[11px] font-mono text-slate-300">
+                {radarData.map((d) => (
+                  <span
+                    key={d.subject}
+                    className="px-2.5 py-1 rounded-lg bg-black/40 border border-white/10"
+                  >
+                    {d.subject}: <strong className="text-emerald-400">{d.A}%</strong>
+                  </span>
+                ))}
               </div>
             </div>
-
-            <div className="lg:col-span-6 glass-panel rounded-3xl p-6 border border-white/10 shadow-xl">
-              <h4 className="text-sm font-heading font-black text-white mb-4">Confidence & Demeanor Timeline</h4>
-              <div className="h-[280px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={emotionTimeline}>
-                    <XAxis dataKey="time" stroke="rgba(255,255,255,0.4)" tick={{ fontSize: 11 }} />
-                    <YAxis domain={[50, 100]} stroke="rgba(255,255,255,0.4)" tick={{ fontSize: 11 }} />
-                    <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '1rem', fontSize: '12px' }} />
-                    <Line type="monotone" dataKey="confidence" stroke="#10b981" strokeWidth={3} dot={{ r: 4, fill: '#10b981' }} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
+            <div className="h-[320px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <RadarChart cx="50%" cy="50%" outerRadius="75%" data={radarData}>
+                  <PolarGrid stroke="rgba(255,255,255,0.12)" />
+                  <PolarAngleAxis
+                    dataKey="subject"
+                    tick={{ fill: "rgba(255,255,255,0.8)", fontSize: 11, fontWeight: 600 }}
+                  />
+                  <Radar
+                    name="Session"
+                    dataKey="A"
+                    stroke="#10b981"
+                    fill="#10b981"
+                    fillOpacity={0.35}
+                  />
+                </RadarChart>
+              </ResponsiveContainer>
             </div>
           </div>
 
-          {/* Question by Question Detailed Breakdown */}
+          {/* Itemized Question Scorecards */}
           {questionsList.length > 0 && (
             <div className="glass-panel rounded-3xl border border-white/10 overflow-hidden shadow-2xl p-6 sm:p-8 space-y-6">
               <div className="flex items-center gap-3 pb-4 border-b border-white/10">
                 <MessageSquare className="w-5 h-5 text-emerald-400" />
-                <h3 className="text-xl font-heading font-black text-white">Itemized Question Scorecards ({questionsList.length})</h3>
+                <h3 className="text-xl font-heading font-black text-white">
+                  Itemized Question Scorecards ({questionsList.length})
+                </h3>
               </div>
 
               <div className="space-y-5">
-                {questionsList.map((q: any, idx: number) => (
-                  <div key={q.id || idx} className="p-6 rounded-2xl bg-black/40 border border-white/[0.08] space-y-4">
+                {questionsList.map((q, idx) => (
+                  <div
+                    key={q.id || idx}
+                    className="p-6 rounded-2xl bg-black/40 border border-white/[0.08] space-y-4"
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5">
                         <Badge className="border-emerald-500/40 bg-emerald-500/15 text-emerald-300 font-mono font-bold text-xs uppercase px-2.5 py-0.5">
@@ -505,37 +660,53 @@ export default function ReportPage() {
                           </Badge>
                         )}
                       </div>
-                      {q.evaluation?.score !== undefined && (
+                      {typeof q.evaluation?.score === "number" && (
                         <div className="flex items-center gap-2">
-                          <span className="text-xs uppercase font-mono font-bold text-slate-400">Score</span>
-                          <span className="text-xl font-black text-emerald-400 font-heading">{q.evaluation.score}%</span>
+                          <span className="text-xs uppercase font-mono font-bold text-slate-400">
+                            Score
+                          </span>
+                          <span className="text-xl font-black text-emerald-400 font-heading">
+                            {q.evaluation.score}%
+                          </span>
                         </div>
                       )}
                     </div>
 
                     <h4 className="font-bold text-base sm:text-lg text-white">{q.text}</h4>
 
-                    {q.answer && (
+                    {q.answer ? (
                       <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/[0.06] text-xs sm:text-sm italic text-slate-300 leading-relaxed">
-                        <span className="font-semibold not-italic text-emerald-400 block mb-1 font-mono uppercase text-[11px]">Your Recorded Transcript:</span>
+                        <span className="font-semibold not-italic text-emerald-400 block mb-1 font-mono uppercase text-[11px]">
+                          Your Recorded Transcript:
+                        </span>
                         "{q.answer}"
+                      </div>
+                    ) : (
+                      <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/[0.06] text-xs text-slate-400">
+                        No answer recorded for this question.
                       </div>
                     )}
 
                     {q.evaluation?.feedback && (
                       <div className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                        <span className="font-semibold text-white block mb-1">AI Evaluator Feedback:</span>
+                        <span className="font-semibold text-white block mb-1">
+                          Evaluator Feedback:
+                        </span>
                         {q.evaluation.feedback}
                       </div>
                     )}
 
-                    {q.evaluation?.starMethodCheck !== undefined && (
+                    {typeof q.evaluation?.starMethodCheck === "boolean" && (
                       <div className="flex items-center gap-2 text-xs font-semibold pt-1">
-                        <span className="text-slate-400">STAR Method Compliance:</span>
+                        <span className="text-slate-400">STAR Structure:</span>
                         {q.evaluation.starMethodCheck ? (
-                          <Badge className="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">Adhered (STAR Structure)</Badge>
+                          <Badge className="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                            Used STAR Structure
+                          </Badge>
                         ) : (
-                          <Badge variant="outline" className="border-amber-500/30 text-amber-400">Needs Tighter Structure</Badge>
+                          <Badge variant="outline" className="border-amber-500/30 text-amber-400">
+                            Needs Clearer STAR Structure
+                          </Badge>
                         )}
                       </div>
                     )}
@@ -554,27 +725,29 @@ export default function ReportPage() {
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-white/10 pb-6">
               <div>
                 <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-mono font-bold uppercase mb-2">
-                  Local-First Synthesis
+                  Generated in Browser
                 </Badge>
                 <h2 className="text-2xl font-black text-white font-heading">{minutes.title}</h2>
                 <p className="text-xs text-muted-foreground mt-1">{minutes.confidentialityNotice}</p>
               </div>
-              <Button 
-                variant="outline" 
+              <Button
+                variant="outline"
                 size="sm"
                 onClick={() => {
-                  navigator.clipboard.writeText(JSON.stringify(minutes, null, 2));
-                  toast.success("Executive minutes copied as JSON!");
+                  void navigator.clipboard.writeText(JSON.stringify(minutes, null, 2));
+                  toast.success("Meeting minutes copied as JSON!");
                 }}
                 className="glass-panel rounded-2xl text-xs font-bold text-white border-white/10 h-10 px-4"
               >
                 <Copy className="w-3.5 h-3.5 mr-1.5 text-emerald-400" />
-                Copy Raw Minutes
+                Copy Minutes JSON
               </Button>
             </div>
 
             <div className="space-y-2">
-              <h3 className="font-heading font-black text-xs uppercase tracking-wider text-slate-300">Executive Overview</h3>
+              <h3 className="font-heading font-black text-xs uppercase tracking-wider text-slate-300">
+                Session Overview
+              </h3>
               <p className="text-xs sm:text-sm text-slate-200 leading-relaxed bg-black/40 p-4 rounded-2xl border border-white/[0.06]">
                 {minutes.executiveSummary}
               </p>
@@ -582,8 +755,10 @@ export default function ReportPage() {
 
             <div className="space-y-3">
               <h3 className="font-heading font-black text-xs uppercase tracking-wider text-slate-300 flex items-center justify-between">
-                <span>Prioritized Action Items ({localActionItems.length})</span>
-                <span className="text-xs font-normal lowercase text-muted-foreground font-mono">Click to toggle status</span>
+                <span>Action Items ({localActionItems.length})</span>
+                <span className="text-xs font-normal lowercase text-muted-foreground font-mono">
+                  Click to toggle status
+                </span>
               </h3>
               <div className="space-y-2.5">
                 {localActionItems.map((item) => (
@@ -591,33 +766,50 @@ export default function ReportPage() {
                     key={item.id}
                     onClick={() => toggleActionItem(item.id)}
                     className={`p-4 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-4 ${
-                      item.completed 
-                        ? "bg-emerald-500/10 border-emerald-500/30 opacity-75" 
+                      item.completed
+                        ? "bg-emerald-500/10 border-emerald-500/30 opacity-75"
                         : "bg-black/40 border-white/[0.06] hover:bg-white/[0.04]"
                     }`}
                   >
                     <div className="flex items-center gap-3.5">
-                      <div className={`w-5 h-5 rounded-lg flex items-center justify-center border transition-colors ${
-                        item.completed ? "bg-emerald-400 border-emerald-400 text-black font-bold" : "border-white/20"
-                      }`}>
+                      <div
+                        className={`w-5 h-5 rounded-lg flex items-center justify-center border transition-colors ${
+                          item.completed
+                            ? "bg-emerald-400 border-emerald-400 text-black font-bold"
+                            : "border-white/20"
+                        }`}
+                      >
                         {item.completed && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                       </div>
                       <div>
-                        <span className={`text-xs sm:text-sm font-semibold ${item.completed ? "line-through text-slate-400" : "text-white"}`}>
+                        <span
+                          className={`text-xs sm:text-sm font-semibold ${
+                            item.completed ? "line-through text-slate-400" : "text-white"
+                          }`}
+                        >
                           {item.task}
                         </span>
                         <div className="flex items-center gap-2 mt-1">
-                          <Badge variant="outline" className="text-[10px] py-0 px-1.5 border-white/10 text-slate-400 font-mono">
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] py-0 px-1.5 border-white/10 text-slate-400 font-mono"
+                          >
                             {item.category}
                           </Badge>
-                          <span className="text-[11px] text-muted-foreground font-mono">Assignee: {item.assignee}</span>
+                          <span className="text-[11px] text-muted-foreground font-mono">
+                            Assignee: {item.assignee}
+                          </span>
                         </div>
                       </div>
                     </div>
 
-                    <Badge className={`text-[10px] font-mono font-bold uppercase px-2 py-0.5 ${
-                      item.priority === "High" ? "bg-amber-500/20 text-amber-400 border border-amber-500/30" : "bg-purple-500/20 text-purple-400 border border-purple-500/30"
-                    }`}>
+                    <Badge
+                      className={`text-[10px] font-mono font-bold uppercase px-2 py-0.5 ${
+                        item.priority === "High"
+                          ? "bg-amber-500/20 text-amber-400 border border-amber-500/30"
+                          : "bg-purple-500/20 text-purple-400 border border-purple-500/30"
+                      }`}
+                    >
                       {item.priority} Priority
                     </Badge>
                   </div>
@@ -626,10 +818,15 @@ export default function ReportPage() {
             </div>
 
             <div className="space-y-2 pt-2">
-              <h3 className="font-heading font-black text-xs uppercase tracking-wider text-slate-300">Follow-Up Milestone Schedule</h3>
+              <h3 className="font-heading font-black text-xs uppercase tracking-wider text-slate-300">
+                Suggested Follow-Up Schedule
+              </h3>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {minutes.followUpDeadlines.map((dl, idx) => (
-                  <div key={idx} className="p-3.5 rounded-2xl bg-black/40 border border-white/[0.06] text-xs font-mono font-medium text-slate-300">
+                  <div
+                    key={idx}
+                    className="p-3.5 rounded-2xl bg-black/40 border border-white/[0.06] text-xs font-mono font-medium text-slate-300"
+                  >
                     {dl}
                   </div>
                 ))}
@@ -646,17 +843,21 @@ export default function ReportPage() {
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-white/10 pb-6">
               <div>
                 <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-mono font-bold uppercase mb-2">
-                  Automated Corporate Drafts
+                  Drafted in Browser
                 </Badge>
-                <h2 className="text-2xl font-black text-white font-heading">Follow-Up Email Studio</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">Customized with your session scores, demonstrated strengths, and prioritized action items.</p>
+                <h2 className="text-2xl font-black text-white font-heading">
+                  Follow-Up Email Studio
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Generated in your browser from your saved session results and action items.
+                </p>
               </div>
 
-              <Button 
+              <Button
                 onClick={handleCopyEmail}
                 className="glow-btn-primary rounded-2xl px-6 h-11 text-xs font-black shadow-lg flex items-center gap-2"
               >
-                {copiedEmail ? <Check className="w-4 h-4 text-black" /> : <Copy className="w-4 h-4 text-black" />}
+                {copiedEmail ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                 {copiedEmail ? "Copied to Clipboard!" : "Copy Email Draft"}
               </Button>
             </div>
@@ -674,7 +875,9 @@ export default function ReportPage() {
                 >
                   <div>
                     <h4 className="font-bold text-sm text-white">{template.name}</h4>
-                    <p className="text-xs text-slate-400 mt-1 leading-relaxed">{template.description}</p>
+                    <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                      {template.description}
+                    </p>
                   </div>
                 </div>
               ))}
@@ -682,9 +885,11 @@ export default function ReportPage() {
 
             <div className="space-y-4 pt-2">
               <div className="space-y-1.5">
-                <label className="text-xs font-mono font-bold uppercase tracking-wider text-slate-300">Email Subject Line</label>
-                <input 
-                  type="text" 
+                <label className="text-xs font-mono font-bold uppercase tracking-wider text-slate-300">
+                  Email Subject Line
+                </label>
+                <input
+                  type="text"
                   value={emailSubject}
                   onChange={(e) => setEmailSubject(e.target.value)}
                   className="w-full glass-panel border border-white/10 rounded-2xl px-4 py-3 text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-emerald-400"
@@ -692,8 +897,10 @@ export default function ReportPage() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-mono font-bold uppercase tracking-wider text-slate-300">Email Body</label>
-                <textarea 
+                <label className="text-xs font-mono font-bold uppercase tracking-wider text-slate-300">
+                  Email Body
+                </label>
+                <textarea
                   rows={14}
                   value={emailBody}
                   onChange={(e) => setEmailBody(e.target.value)}
