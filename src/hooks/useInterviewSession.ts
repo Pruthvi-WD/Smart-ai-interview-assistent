@@ -369,10 +369,13 @@ export function useInterviewSession(params: UseInterviewSessionParams) {
       dispatch({ type: "SET_LOADING" });
 
       let currentOp: OperationType = OperationType.GET;
+      let inFirestoreOp = false;
 
       try {
         const interviewRef = doc(db, "interviews", interviewId);
+        inFirestoreOp = true;
         const existingSnap = await getDoc(interviewRef);
+        inFirestoreOp = false;
 
         if (existingSnap.exists()) {
           const data = existingSnap.data();
@@ -394,7 +397,10 @@ export function useInterviewSession(params: UseInterviewSessionParams) {
             : [];
 
           // Load subcollection answers if present
+          currentOp = OperationType.LIST;
+          inFirestoreOp = true;
           const answersSnap = await getDocs(collection(db, "interviews", interviewId, "answers"));
+          inFirestoreOp = false;
           const answerStatuses: Record<string, AnswerStatus> = {};
           const answerTexts: Record<string, string> = {};
           const evaluations: Record<string, EvaluationV2> = {};
@@ -469,32 +475,36 @@ export function useInterviewSession(params: UseInterviewSessionParams) {
         }
 
         // Brand-new session: use retryQuestions if provided, else call Gemini once
-        const generatedQuestions: QuestionItem[] =
-          retryQuestions && retryQuestions.length > 0
-            ? retryQuestions.map((q, idx) => ({
-                id: `q-${idx + 1}`,
-                text: q.text,
-                type: q.type,
-                skill: q.skill || q.type,
-                parentId: null,
-              }))
-            : (
-                await generateQuestions({
-                  jobTitle: initialJobTitle,
-                  jobDescription: initialJobDescription,
-                  subject: initialSubject,
-                  isCustomTrack: initialIsCustomTrack,
-                  difficulty: initialDifficulty,
-                  questionCount: initialSettings.questionCount,
-                  resumeSummary: initialResumeSummary,
-                })
-              ).map((q) => ({
-                id: q.id,
-                text: q.text,
-                type: q.type,
-                skill: q.skill,
-                parentId: null,
-              }));
+        let generatedQuestions: QuestionItem[];
+        if (Array.isArray(retryQuestions) && retryQuestions.length > 0) {
+          generatedQuestions = retryQuestions.map((q, idx) => ({
+            id: `q-${idx + 1}`,
+            text: q.text,
+            type: q.type,
+            skill: q.skill || q.type,
+            parentId: null,
+          }));
+        } else {
+          const rawGenerated = await generateQuestions({
+            jobTitle: initialJobTitle,
+            jobDescription: initialJobDescription,
+            subject: initialSubject,
+            isCustomTrack: initialIsCustomTrack,
+            difficulty: initialDifficulty,
+            questionCount: initialSettings.questionCount,
+            resumeSummary: initialResumeSummary,
+          });
+          if (!Array.isArray(rawGenerated) || rawGenerated.length === 0) {
+            throw new Error("Could not generate interview questions. Please retry.");
+          }
+          generatedQuestions = rawGenerated.map((q) => ({
+            id: q.id,
+            text: q.text,
+            type: q.type,
+            skill: q.skill,
+            parentId: null,
+          }));
+        }
 
         // Immediately create doc as pending so refreshing never loses generated questions
         const newInterviewDoc: Record<string, unknown> = {
@@ -515,7 +525,9 @@ export function useInterviewSession(params: UseInterviewSessionParams) {
         }
 
         currentOp = OperationType.CREATE;
+        inFirestoreOp = true;
         await setDoc(interviewRef, newInterviewDoc);
+        inFirestoreOp = false;
 
         dispatch({
           type: "SESSION_READY",
@@ -530,10 +542,12 @@ export function useInterviewSession(params: UseInterviewSessionParams) {
       } catch (err) {
         initializedInterviewRef.current = null;
         console.error("Failed to initialize interview session:", err);
-        try {
-          handleFirestoreError(err, currentOp, `interviews/${interviewId}`);
-        } catch {
-          // Logged
+        if (inFirestoreOp) {
+          try {
+            handleFirestoreError(err, currentOp, `interviews/${interviewId}`);
+          } catch {
+            // Logged
+          }
         }
         const message =
           err instanceof Error && err.message

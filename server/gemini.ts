@@ -60,10 +60,22 @@ export interface TranscribeAudioParams {
 }
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+const FALLBACK_GEMINI_MODEL =
+  GEMINI_MODEL === "gemini-4-hydrogen" ? "gemini-3.5-flash-lite" : "gemini-4-hydrogen";
 const GEMINI_TIMEOUT_MS = 25_000;
 
-// Gemini 4 series models reject temperature overrides; apply temperature: 0.2 only to compatible models
-const SUPPORTS_TEMPERATURE = !/^gemini-4-/i.test(GEMINI_MODEL);
+function supportsTemperatureParam(model: string): boolean {
+  return !/^gemini-4-/i.test(model);
+}
+
+function isRetryableGeminiError(err: unknown): boolean {
+  const status = (err as { status?: number })?.status;
+  if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504) {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message : "";
+  return /503|UNAVAILABLE|high demand|overloaded|temporarily/i.test(msg);
+}
 
 const rawEvaluationV2Schema = z.object({
   dimensions: z.object({
@@ -180,6 +192,48 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T
   }
 }
 
+async function callModelWithRetry(
+  ai: GoogleGenAI,
+  request: {
+    contents: Parameters<GoogleGenAI["models"]["generateContent"]>[0]["contents"];
+    config?: Record<string, unknown>;
+    temperature?: number;
+  },
+  timeoutMs = GEMINI_TIMEOUT_MS
+) {
+  const modelSequence = [GEMINI_MODEL, GEMINI_MODEL, FALLBACK_GEMINI_MODEL];
+  let lastError: unknown;
+
+  for (let i = 0; i < modelSequence.length; i++) {
+    const model = modelSequence[i];
+    const config: Record<string, unknown> = { ...(request.config || {}) };
+    if (typeof request.temperature === "number" && supportsTemperatureParam(model)) {
+      config.temperature = request.temperature;
+    }
+
+    try {
+      return await withTimeout(
+        ai.models.generateContent({
+          model,
+          contents: request.contents,
+          config,
+        }),
+        timeoutMs
+      );
+    } catch (err) {
+      lastError = err;
+      if (isRetryableGeminiError(err) && i < modelSequence.length - 1) {
+        const delayMs = 600 * Math.pow(2, i);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastError;
+}
+
 function makeInvalidAiResponseError(): Error & { status: number } {
   const err = new Error("AI response was invalid, please retry") as Error & { status: number };
   err.status = 502;
@@ -237,13 +291,13 @@ Return strictly valid JSON with these exact fields:
   const ai = getAiClient();
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await withTimeout(
-      ai.models.generateContent({
-        model: GEMINI_MODEL,
+    const response = await callModelWithRetry(
+      ai,
+      {
         contents,
+        temperature: 0.2,
         config: {
           systemInstruction,
-          ...(SUPPORTS_TEMPERATURE ? { temperature: 0.2 } : {}),
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -285,7 +339,7 @@ Return strictly valid JSON with these exact fields:
             ],
           },
         },
-      }),
+      },
       GEMINI_TIMEOUT_MS
     );
 
@@ -380,9 +434,9 @@ Return strictly a JSON array of exactly ${count} objects, each with:
   const ai = getAiClient();
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await withTimeout(
-      ai.models.generateContent({
-        model: GEMINI_MODEL,
+    const response = await callModelWithRetry(
+      ai,
+      {
         contents,
         config: {
           systemInstruction,
@@ -404,7 +458,7 @@ Return strictly a JSON array of exactly ${count} objects, each with:
             },
           },
         },
-      }),
+      },
       GEMINI_TIMEOUT_MS
     );
 
@@ -457,13 +511,13 @@ Guidelines:
   const ai = getAiClient();
 
   try {
-    const response = await withTimeout(
-      ai.models.generateContent({
-        model: GEMINI_MODEL,
+    const response = await callModelWithRetry(
+      ai,
+      {
         contents,
+        temperature: 0.3,
         config: {
           systemInstruction,
-          ...(SUPPORTS_TEMPERATURE ? { temperature: 0.3 } : {}),
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -474,7 +528,7 @@ Guidelines:
             required: ["shouldAsk", "followUp"],
           },
         },
-      }),
+      },
       15_000
     );
 
@@ -528,9 +582,9 @@ Return strictly valid JSON:
         )}</resume_text>`;
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await withTimeout(
-      ai.models.generateContent({
-        model: GEMINI_MODEL,
+    const response = await callModelWithRetry(
+      ai,
+      {
         contents,
         config: {
           systemInstruction,
@@ -546,7 +600,7 @@ Return strictly valid JSON:
             required: ["skills", "roles", "projects", "years"],
           },
         },
-      }),
+      },
       GEMINI_TIMEOUT_MS
     );
 

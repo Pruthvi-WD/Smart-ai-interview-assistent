@@ -53,7 +53,18 @@ function getErrorStatus(err: unknown): number {
 
 function getErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message) {
-    return err.message;
+    const raw = err.message.trim();
+    if (raw.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(raw) as { error?: { message?: string } };
+        if (parsed?.error?.message) {
+          return parsed.error.message;
+        }
+      } catch {
+        // Fall through to raw message
+      }
+    }
+    return raw;
   }
   return fallback;
 }

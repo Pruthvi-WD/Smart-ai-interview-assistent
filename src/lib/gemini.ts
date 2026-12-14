@@ -59,23 +59,49 @@ async function authedRequest<T>(
     headers["X-Firebase-AppCheck"] = appCheckToken;
   }
 
-  const response = await fetch(endpoint, {
-    method,
-    headers,
-    ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
-  });
+  const maxAttempts = method === "DELETE" ? 1 : 2;
+  let lastError: Error | null = null;
 
-  const data = await response.json().catch(() => null);
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const response = await fetch(endpoint, {
+      method,
+      headers,
+      ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
+    });
 
-  if (!response.ok) {
-    const message =
-      data && typeof data.error === "string"
-        ? data.error
-        : `Request failed with status ${response.status}`;
-    throw new Error(message);
+    const contentType = response.headers.get("content-type") || "";
+    const isJson = contentType.includes("application/json");
+    const data = isJson ? await response.json().catch(() => null) : null;
+
+    if (!response.ok) {
+      const message =
+        data && typeof data === "object" && typeof (data as { error?: unknown }).error === "string"
+          ? (data as { error: string }).error
+          : `Request failed with status ${response.status}`;
+      lastError = new Error(message);
+
+      const isTransient =
+        response.status === 502 || response.status === 503 || response.status === 504;
+      if (isTransient && attempt < maxAttempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        continue;
+      }
+      throw lastError;
+    }
+
+    if (data === null || data === undefined) {
+      lastError = new Error("Server returned an empty or unexpected response. Please retry.");
+      if (attempt < maxAttempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        continue;
+      }
+      throw lastError;
+    }
+
+    return data as T;
   }
 
-  return data as T;
+  throw lastError || new Error("Request failed. Please retry.");
 }
 
 export async function generateQuestions(params: {
@@ -87,7 +113,7 @@ export async function generateQuestions(params: {
   questionCount?: number;
   resumeSummary?: ResumeSummary;
 }): Promise<GeneratedQuestion[]> {
-  return authedRequest<GeneratedQuestion[]>("/api/questions", "POST", {
+  const result = await authedRequest<GeneratedQuestion[]>("/api/questions", "POST", {
     jobTitle: params.jobTitle,
     jobDescription: params.jobDescription || "",
     subject: params.subject,
@@ -96,6 +122,12 @@ export async function generateQuestions(params: {
     ...(params.questionCount ? { questionCount: params.questionCount } : {}),
     ...(params.resumeSummary ? { resumeSummary: params.resumeSummary } : {}),
   });
+
+  if (!Array.isArray(result) || result.length === 0) {
+    throw new Error("Could not generate interview questions. Please retry.");
+  }
+
+  return result;
 }
 
 export async function evaluateAnswer(params: {
