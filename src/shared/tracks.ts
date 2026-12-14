@@ -80,10 +80,68 @@ export type InterviewTrackName = (typeof INTERVIEW_TRACK_NAMES)[number];
 
 export type DifficultyLevel = "easy" | "medium" | "hard";
 
-export const FILLER_WORD_REGEX = /\b(um|uh|erm|like|you know|basically|actually)\b/gi;
+export const DIFFICULTY_TIME_LIMITS: Record<DifficultyLevel, number> = {
+  easy: 90,
+  medium: 120,
+  hard: 180,
+};
+
+export const DEFAULT_QUESTION_COUNTS: Record<DifficultyLevel, number> = {
+  easy: 4,
+  medium: 5,
+  hard: 6,
+};
+
+export const FOLLOWUP_TIME_LIMIT_SECONDS = 60;
+
+export const SPEECH_LANGUAGES = [
+  { code: "en-US", label: "English (US)" },
+  { code: "en-GB", label: "English (UK)" },
+  { code: "en-IN", label: "English (India)" },
+  { code: "en-AU", label: "English (Australia)" },
+  { code: "en-CA", label: "English (Canada)" },
+  { code: "es-ES", label: "Spanish (Spain)" },
+  { code: "fr-FR", label: "French (France)" },
+  { code: "de-DE", label: "German (Germany)" },
+] as const;
+
+export type SpeechLanguageCode = (typeof SPEECH_LANGUAGES)[number]["code"];
+
+export const REALTIME_FILLER_REGEX = /\b(um|uh|erm|you know)\b/gi;
+const END_OF_ANSWER_CORE_FILLER_REGEX = /\b(um|uh|erm|you know|basically|actually)\b/gi;
+// Exclude common non-filler verb/idiom constructions before "like"
+const NON_FILLER_LIKE_PREFIX =
+  /\b(?:would|looks|look|looked|looking|seems|seem|seemed|feels|feel|felt|sounds|sound|sounded|acts|act|acted|something|anything|nothing|more|much|just\s+doesn't|don't|doesn't|didn't|really|also|to)\s+$/i;
+
+export function extractRealtimeFillers(text: string): string[] {
+  if (!text) return [];
+  const matches = text.match(REALTIME_FILLER_REGEX);
+  return matches ? matches.map((word) => word.toLowerCase()) : [];
+}
+
+export function extractEndOfAnswerFillers(text: string): string[] {
+  if (!text) return [];
+  const found: string[] = [];
+
+  const coreMatches = text.match(END_OF_ANSWER_CORE_FILLER_REGEX);
+  if (coreMatches) {
+    for (const match of coreMatches) {
+      found.push(match.toLowerCase());
+    }
+  }
+
+  const likeRegex = /\blike\b/gi;
+  let likeMatch: RegExpExecArray | null;
+  while ((likeMatch = likeRegex.exec(text)) !== null) {
+    const prefixWindow = text.slice(Math.max(0, likeMatch.index - 24), likeMatch.index);
+    if (!NON_FILLER_LIKE_PREFIX.test(prefixWindow)) {
+      found.push("like");
+    }
+  }
+
+  return found;
+}
 
 export function countFillerWords(text: string): number {
-  if (!text) return 0;
-  const matches = text.match(FILLER_WORD_REGEX);
-  return matches ? matches.length : 0;
+  return extractEndOfAnswerFillers(text).length;
 }

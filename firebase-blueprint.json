@@ -2,69 +2,85 @@
   "entities": {
     "User": {
       "title": "User",
-      "description": "User profile and statistics",
+      "description": "User profile, goal score preference, and optional saved resume summary",
       "type": "object",
       "properties": {
-        "uid": { "type": "string" },
-        "email": { "type": "string", "format": "email" },
-        "displayName": { "type": "string" },
-        "photoURL": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "totalInterviews": { "type": "number" },
-        "averageScore": { "type": "number" }
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 200 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "goalScore": { "type": "number" },
+        "savedResumeSummary": { "type": "object" }
       },
-      "required": ["uid", "email"]
+      "required": ["uid", "email", "createdAt"]
     },
     "Interview": {
       "title": "Interview",
-      "description": "A mock interview session",
+      "description": "A mock interview session metadata record and question list",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "userId": { "type": "string" },
-        "jobTitle": { "type": "string" },
-        "jobDescription": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "jobTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "jobDescription": { "type": "string", "maxLength": 3000 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "isCustomTrack": { "type": "boolean" },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
         "status": { "type": "string", "enum": ["pending", "completed"] },
         "overallScore": { "type": "number" },
-        "questions": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": { "type": "string" },
-              "text": { "type": "string" },
-              "type": { "type": "string" },
-              "answer": { "type": "string" },
-              "evaluation": { "$ref": "Evaluation" }
-            }
-          }
-        }
+        "completionSignature": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "followUpsEnabled": { "type": "boolean" },
+        "settings": { "type": "object" },
+        "resumeSummary": { "type": "object" },
+        "questions": { "type": "array" }
       },
-      "required": ["userId", "jobTitle", "createdAt", "status"]
+      "required": ["userId", "jobTitle", "subject", "difficulty", "createdAt", "status"]
     },
-    "Evaluation": {
-      "title": "Evaluation",
-      "description": "AI evaluation of an answer",
+    "Answer": {
+      "title": "Answer",
+      "description": "Per-question candidate response, delivery/camera metrics, and server-signed evaluation",
       "type": "object",
       "properties": {
-        "score": { "type": "number" },
-        "feedback": { "type": "string" },
-        "strengths": { "type": "array", "items": { "type": "string" } },
-        "weaknesses": { "type": "array", "items": { "type": "string" } },
-        "improvementTips": { "type": "array", "items": { "type": "string" } },
-        "starMethodCheck": { "type": "boolean" }
-      }
+        "questionId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "text": { "type": "string", "maxLength": 5000 },
+        "metrics": { "type": "object" },
+        "evaluation": { "type": "object" },
+        "evaluationSignature": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "status": { "type": "string", "enum": ["submitted", "evaluating", "done", "failed"] },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["questionId", "text", "status", "updatedAt"]
+    },
+    "Usage": {
+      "title": "Usage",
+      "description": "Per-user UTC daily AI call counter",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "pattern": "^[0-9]{8}$" },
+        "count": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["uid", "date", "count", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "User",
-      "description": "User profile data"
+      "description": "Private user profile and preferences"
     },
     "/interviews/{interviewId}": {
       "schema": "Interview",
-      "description": "Interview session data"
+      "description": "Interview session metadata and question list"
+    },
+    "/interviews/{interviewId}/answers/{questionId}": {
+      "schema": "Answer",
+      "description": "Per-question candidate answer, delivery/camera summary, and signed evaluation"
+    },
+    "/usage/{usageId}": {
+      "schema": "Usage",
+      "description": "Per-user daily AI quota counter (doc ID: {uid}_{YYYYMMDD})"
     }
   }
 }

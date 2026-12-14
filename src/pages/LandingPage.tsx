@@ -1,184 +1,532 @@
-import { Button } from "@/components/ui/button";
-import { motion } from "motion/react";
-import {
-  Sparkles,
-  Volume2,
-  Play,
-  Layers,
-  Trash2,
-  Mail,
-  Video,
-} from "lucide-react";
 import { Link } from "react-router-dom";
+import { ArrowUpRight, Check, Play } from "lucide-react";
 
 export default function LandingPage() {
   return (
-    <div className="relative overflow-hidden pt-24 pb-20">
-      {/* Radiant Background Aura and Ambient Beams */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[550px] bg-gradient-to-b from-purple-600/30 via-violet-700/15 to-transparent rounded-full blur-[140px] pointer-events-none" />
-      <div className="absolute top-1/4 right-0 w-[500px] h-[500px] bg-fuchsia-600/15 rounded-full blur-[160px] pointer-events-none" />
-      <div className="absolute top-1/2 left-0 w-[500px] h-[500px] bg-indigo-600/15 rounded-full blur-[160px] pointer-events-none" />
+    <div className="bg-[#050606] text-[#F5F3EF]">
+      {/* ROW 1 — 3-Column Hairline-Divided Editorial Band (N° 01, N° 02, N° 03) */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 border-b border-[#1F2222]">
+        {/* N° 01 — OVERVIEW HERO */}
+        <div className="lg:col-span-4 p-8 sm:p-10 lg:border-r border-b lg:border-b-0 border-[#1F2222] flex flex-col justify-between gap-8">
+          <div className="space-y-5">
+            <div className="index-label">N° 01 — INTERVIEW STUDIO</div>
 
-      {/* Hero Section */}
-      <section className="relative pb-20 overflow-hidden">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
-          {/* Top Pill Badge */}
-          <div className="flex justify-center mb-6">
-            <div className="glow-pill px-4 py-1.5 rounded-full flex items-center gap-2 backdrop-blur-xl border border-purple-400/40">
-              <Sparkles className="w-3.5 h-3.5 text-purple-300 animate-pulse" />
-              <span className="text-xs font-bold text-purple-200 tracking-wide font-mono">
-                AI Mock Interview Practice Studio
-              </span>
-            </div>
-          </div>
-
-          {/* Central Hero Composition */}
-          <div className="relative my-4 flex flex-col items-center justify-center">
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none overflow-hidden -z-10">
-              <span className="text-7xl sm:text-9xl md:text-[13rem] font-black tracking-tighter text-white/[0.035] uppercase font-heading">
-                INTERVIEW
-              </span>
-            </div>
-
-            <div className="w-full max-w-4xl h-1 bg-gradient-to-r from-transparent via-purple-400 to-transparent blur-xs opacity-70 mb-4" />
-
-            <div className="relative w-48 h-48 sm:w-64 sm:h-64 my-2 flex items-center justify-center">
-              <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-purple-600/40 via-fuchsia-500/30 to-indigo-500/40 blur-2xl animate-pulse" />
-              <div className="relative w-40 h-40 sm:w-52 sm:h-52 rounded-full p-[2px] bg-gradient-to-br from-purple-300 via-fuchsia-400 to-indigo-600 shadow-[0_0_60px_rgba(168,85,247,0.55)] animate-orb">
-                <div className="w-full h-full rounded-full bg-gradient-to-tr from-[#0b0518] via-[#1a0b36] to-[#2e1065] flex items-center justify-center overflow-hidden relative">
-                  <div className="absolute -top-6 -left-6 w-32 h-32 rounded-full bg-gradient-to-br from-purple-400/40 to-transparent blur-md" />
-                  <div className="absolute bottom-2 right-2 w-28 h-28 rounded-full bg-gradient-to-tl from-fuchsia-500/40 to-transparent blur-md" />
-                  <div className="absolute inset-6 rounded-full border border-white/20 blur-[0.5px]" />
-                  <Sparkles className="w-12 h-12 text-purple-200 animate-pulse relative z-10" />
-                </div>
-              </div>
-            </div>
-
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6 }}
-              className="space-y-4 max-w-4xl"
-            >
-              <h1 className="text-4xl sm:text-6xl md:text-7xl font-black tracking-tight text-white leading-[1.08] font-heading">
-                Practice Out Loud, <br />
-                <span className="bg-gradient-to-r from-purple-300 via-fuchsia-300 to-indigo-300 bg-clip-text text-transparent">
-                  Prepare With Structured Feedback.
-                </span>
+            <div className="space-y-3">
+              <h1 className="font-editorial italic text-4xl sm:text-[42px] font-normal text-[#F5F3EF] leading-[1.06]">
+                Practice Out Loud
               </h1>
 
-              <p className="text-sm sm:text-lg text-slate-300 max-w-2xl mx-auto leading-relaxed">
-                Practice timed spoken interviews across 7 career tracks. Questions are read aloud in
-                your browser, camera video stays local to your browser, and your written answers are
-                scored with Google Gemini.
-              </p>
-
-              <div className="flex flex-wrap items-center justify-center gap-3.5 pt-4">
-                <Link to="/dashboard">
-                  <Button className="glow-btn-primary h-13 px-8 text-sm sm:text-base font-black rounded-full flex items-center gap-2.5 shadow-[0_0_35px_rgba(139,92,246,0.6)]">
-                    <span>Get Started</span>
-                    <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center">
-                      <Play className="w-3 h-3 fill-current" />
-                    </div>
-                  </Button>
-                </Link>
-
-                <Link to="/history">
-                  <Button
-                    variant="outline"
-                    className="glass-panel h-13 px-6 text-sm font-bold rounded-full border-white/15 text-slate-200 hover:text-white hover:border-purple-400/50"
-                  >
-                    <Layers className="w-4 h-4 mr-2 text-purple-400" />
-                    View Scorecards
-                  </Button>
-                </Link>
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#CBC8C1]">
+                <span className="px-2.5 py-0.5 rounded-full border border-[#2E3333] bg-[#0E1010]">
+                  7 TRACKS
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full border border-[#2E3333] bg-[#0E1010]">
+                  3 TIERS
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full border border-[#B5E600] bg-[#C8FF00] text-[#050606] font-semibold">
+                  RUBRIC V2
+                </span>
               </div>
-            </motion.div>
-          </div>
+            </div>
 
-          {/* Factual Capabilities Bar (no invented numbers or logos) */}
-          <div className="mt-14 max-w-5xl mx-auto glass-panel rounded-full p-2.5 sm:p-3 border border-purple-500/20 shadow-2xl flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-6 px-4 py-1.5">
-              <div>
-                <div className="text-lg sm:text-xl font-black text-white font-heading">7 Tracks</div>
-                <div className="text-[10px] uppercase font-mono text-purple-300/80">
-                  Role Disciplines
-                </div>
-              </div>
-              <Link to="/dashboard">
-                <button className="px-4 py-1.5 rounded-full bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow-md transition-all">
-                  Start Practice
-                </button>
+            <p className="text-sm text-[#CBC8C1] leading-relaxed">
+              Prepare with structured feedback across timed spoken interviews. Questions are read
+              aloud in your browser, camera video stays local, and answers are scored by Google
+              Gemini.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Link
+                to="/dashboard"
+                className="editorial-btn-primary rounded-full px-6 h-11 text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Get Started</span>
               </Link>
-              <div>
-                <div className="text-lg sm:text-xl font-black text-white font-heading">3 Tiers</div>
-                <div className="text-[10px] uppercase font-mono text-purple-300/80">
-                  Easy, Medium, Hard
-                </div>
-              </div>
-              <div className="hidden sm:block">
-                <div className="text-lg sm:text-xl font-black text-white font-heading">
-                  Local Video
-                </div>
-                <div className="text-[10px] uppercase font-mono text-purple-300/80">
-                  Camera Stays in Browser
-                </div>
-              </div>
-            </div>
 
-            <div className="hidden md:flex items-center gap-2 px-4 text-xs text-slate-400 border-l border-white/10 font-mono">
-              <span className="text-slate-300 font-semibold">How scoring works:</span>
-              <span className="text-purple-300">Answer text is evaluated by Google Gemini</span>
+              <Link
+                to="/history"
+                className="editorial-btn-outline rounded-full px-5 h-11 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <span>Scorecards</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </Link>
             </div>
           </div>
 
-          {/* 4 Honest Feature Suite Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-16 text-left">
-            {[
-              {
-                icon: Volume2,
-                title: "Spoken Question Prompter",
-                desc: "Your browser reads each question aloud before the response timer begins, with Skip and Replay controls.",
-                badge: "Browser TTS",
-              },
-              {
-                icon: Video,
-                title: "Local Camera Preview",
-                desc: "Camera video never leaves your browser. Optional face detection and expression estimates run locally.",
-                badge: "Browser Local",
-              },
-              {
-                icon: Trash2,
-                title: "1-Click Answer Reset",
-                desc: "Clear your captured transcript or switch to manual text editing at any point before submitting.",
-                badge: "Instant",
-              },
-              {
-                icon: Mail,
-                title: "Scorecards & Drafts",
-                desc: "Answer text is scored by Gemini; meeting minutes and follow-up email drafts are built in your browser from saved results.",
-                badge: "Structured",
-              },
-            ].map((item, idx) => {
-              const Icon = item.icon;
-              return (
-                <div
-                  key={idx}
-                  className="p-6 rounded-3xl glass-panel border border-purple-500/20 hover:border-purple-400/50 hover:bg-purple-500/[0.04] transition-all shadow-lg group space-y-3"
-                >
-                  <div className="flex justify-between items-center">
-                    <div className="w-11 h-11 rounded-2xl bg-purple-500/15 border border-purple-400/30 flex items-center justify-center text-purple-300 group-hover:scale-105 transition-transform shadow-[0_0_15px_rgba(168,85,247,0.2)]">
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                      {item.badge}
-                    </span>
-                  </div>
-                  <h3 className="font-heading font-black text-lg text-white">{item.title}</h3>
-                  <p className="text-xs text-slate-400 leading-relaxed">{item.desc}</p>
+          <div className="grid grid-cols-3 gap-4 pt-6 border-t border-[#1F2222]">
+            <div>
+              <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#9A9891]">
+                TRACKS
+              </div>
+              <div className="display-numeral text-3xl text-[#F5F3EF] mt-1">7</div>
+              <div className="font-mono text-[10px] text-[#CBC8C1] mt-0.5">+ custom</div>
+            </div>
+            <div>
+              <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#9A9891]">
+                TIERS
+              </div>
+              <div className="display-numeral text-3xl text-[#F5F3EF] mt-1">3</div>
+              <div className="font-mono text-[10px] text-[#CBC8C1] mt-0.5">easy–hard</div>
+            </div>
+            <div>
+              <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#9A9891]">
+                RUBRIC
+              </div>
+              <div className="display-numeral text-3xl text-[#C8FF00] mt-1">5D</div>
+              <div className="font-mono text-[10px] text-[#CBC8C1] mt-0.5">verified</div>
+            </div>
+          </div>
+        </div>
+
+        {/* N° 02 — EVALUATION ORBIT (matching reference concentric orbit panel) */}
+        <div className="lg:col-span-4 p-8 sm:p-10 lg:border-r border-b lg:border-b-0 border-[#1F2222] flex flex-col justify-between items-center">
+          <div className="w-full flex items-center justify-between">
+            <span className="index-label">N° 02 — EVALUATION ORBIT</span>
+          </div>
+
+          <div className="my-4 flex items-center justify-center">
+            <svg
+              viewBox="0 0 264 264"
+              className="w-60 h-60 sm:w-64 sm:h-64 overflow-visible"
+              aria-hidden="true"
+            >
+              <defs>
+                <radialGradient id="landingOrbCore" cx="34%" cy="30%" r="70%">
+                  <stop offset="0%" stopColor="#C8FF00" />
+                  <stop offset="56%" stopColor="#DEFE68" />
+                  <stop offset="100%" stopColor="#F5F3EF" />
+                </radialGradient>
+              </defs>
+
+              {/* Outer dashed ring */}
+              <circle
+                cx="132"
+                cy="132"
+                r="112"
+                fill="none"
+                stroke="#3A3D3B"
+                strokeWidth="1"
+                strokeDasharray="2 4"
+              />
+              {/* Middle solid ring */}
+              <circle cx="132" cy="132" r="82" fill="none" stroke="#4D504D" strokeWidth="1" />
+              {/* Inner solid ring */}
+              <circle cx="132" cy="132" r="54" fill="none" stroke="#666965" strokeWidth="1" />
+
+              {/* Luminous lime-to-alabaster center orb */}
+              <circle cx="132" cy="132" r="36" fill="url(#landingOrbCore)" />
+              <circle
+                cx="132"
+                cy="132"
+                r="36"
+                fill="none"
+                stroke="#F5F3EF"
+                strokeOpacity="0.35"
+                strokeWidth="1.4"
+              />
+              <text
+                x="132"
+                y="138"
+                textAnchor="middle"
+                fill="#050606"
+                fontFamily="Cormorant Garamond, Georgia, serif"
+                fontStyle="italic"
+                fontWeight="600"
+                fontSize="20"
+              >
+                AI
+              </text>
+
+              {/* Outer ring nodes */}
+              {[12, 58, 108, 154, 198, 248, 304].map((deg, idx) => {
+                const rad = (deg * Math.PI) / 180;
+                return (
+                  <circle
+                    key={`lo-${idx}`}
+                    cx={132 + 112 * Math.cos(rad)}
+                    cy={132 + 112 * Math.sin(rad)}
+                    r={2.2}
+                    fill="#666965"
+                  />
+                );
+              })}
+
+              {/* Middle ring nodes */}
+              {[25, 118, 212, 315].map((deg, idx) => {
+                const rad = (deg * Math.PI) / 180;
+                return (
+                  <circle
+                    key={`lm-${idx}`}
+                    cx={132 + 82 * Math.cos(rad)}
+                    cy={132 + 82 * Math.sin(rad)}
+                    r={3.5}
+                    fill="#F5F3EF"
+                  />
+                );
+              })}
+
+              {/* Inner ring nodes */}
+              {[15, 105, 195, 285].map((deg, idx) => {
+                const rad = (deg * Math.PI) / 180;
+                return (
+                  <circle
+                    key={`li-${idx}`}
+                    cx={132 + 54 * Math.cos(rad)}
+                    cy={132 + 54 * Math.sin(rad)}
+                    r={4.8}
+                    fill="#C8FF00"
+                    stroke="#050606"
+                    strokeWidth="1.2"
+                  />
+                );
+              })}
+
+              <text
+                x="216"
+                y="62"
+                fill="#9A9891"
+                fontFamily="JetBrains Mono, monospace"
+                fontSize="8"
+                letterSpacing="0.08em"
+              >
+                TRACKS
+              </text>
+              <text
+                x="198"
+                y="88"
+                fill="#F5F3EF"
+                fontFamily="JetBrains Mono, monospace"
+                fontSize="8"
+                letterSpacing="0.08em"
+              >
+                DELIVERY
+              </text>
+              <text
+                x="182"
+                y="112"
+                fill="#C8FF00"
+                fontFamily="JetBrains Mono, monospace"
+                fontSize="8"
+                fontWeight="600"
+                letterSpacing="0.08em"
+              >
+                DEPTH
+              </text>
+            </svg>
+          </div>
+
+          <div className="text-center font-mono text-[10.5px] text-[#9A9891]">
+            7 role tracks · 5 rubric dimensions · local camera
+          </div>
+        </div>
+
+        {/* N° 03 — STUDIO LEDGER */}
+        <div className="lg:col-span-4 p-8 sm:p-10 flex flex-col justify-between gap-6">
+          <div className="space-y-2">
+            <div className="index-label">N° 03 — ARCHITECTURE</div>
+            <div className="text-xs text-[#CBC8C1]">Calibrated evaluation rubric</div>
+            <div className="display-numeral text-5xl sm:text-[56px] text-[#F5F3EF] pt-1">
+              5 Dimensions
+            </div>
+            <div className="font-mono text-[10px] text-[#9A9891] pt-1">
+              relevance · accuracy · structure · communication · impact
+            </div>
+          </div>
+
+          <div className="divide-y divide-[#1F2222] border-t border-[#1F2222] text-xs">
+            <div className="py-3.5 flex items-center justify-between gap-3">
+              <span className="text-[#CBC8C1]">Question Prompter</span>
+              <span className="font-mono font-medium text-[#F5F3EF]">Browser TTS</span>
+            </div>
+            <div className="py-3.5 flex items-center justify-between gap-3">
+              <span className="text-[#CBC8C1]">Camera &amp; Video</span>
+              <span className="font-mono font-medium text-[#F5F3EF]">Local in Browser</span>
+            </div>
+            <div className="py-3.5 flex items-center justify-between gap-3">
+              <span className="text-[#CBC8C1]">Response Timers</span>
+              <span className="font-mono font-medium text-[#F5F3EF] tabular-nums">
+                90s · 120s · 180s
+              </span>
+            </div>
+            <div className="py-3.5 flex items-center justify-between gap-3">
+              <span className="text-[#CBC8C1]">Practice Studio</span>
+              <Link
+                to="/dashboard"
+                className="font-editorial text-lg font-semibold text-[#C8FF00] hover:text-[#F5F3EF] transition-colors inline-flex items-center gap-1"
+              >
+                <span>Open Cockpit</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ROW 2 — FULL-WIDTH STUDIO WORKFLOW CURVE (N° 04, matching reference middle band) */}
+      <section className="p-8 sm:p-10 border-b border-[#1F2222] space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="index-label">N° 04 — SESSION WORKFLOW, END TO END</div>
+          <div className="flex items-center gap-5 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#9A9891]">
+            <span className="text-[#F5F3EF] font-semibold border-b-2 border-[#C8FF00] pb-0.5">
+              SPOKEN
+            </span>
+            <span>TEXT-ONLY</span>
+            <span>FOLLOW-UPS</span>
+            <span>STUDY PLAN</span>
+          </div>
+        </div>
+
+        <div className="w-full overflow-x-auto">
+          <svg
+            viewBox="0 0 1120 205"
+            className="w-full min-w-[680px] h-48 sm:h-52"
+            role="img"
+            aria-label="Four-stage interview workflow: Configure Track, Speak or Type Answer, Gemini Rubric Scoring, and Personalised Study Plan"
+          >
+            <defs>
+              <linearGradient id="landingCurveWash" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#C8FF00" stopOpacity="0.38" />
+                <stop offset="55%" stopColor="#C8FF00" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="#F5F3EF" stopOpacity="0.06" />
+              </linearGradient>
+              <linearGradient id="landingCurveFade" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="white" stopOpacity="1" />
+                <stop offset="100%" stopColor="white" stopOpacity="0.04" />
+              </linearGradient>
+              <mask id="landingFadeMask">
+                <rect x="0" y="0" width="1120" height="170" fill="url(#landingCurveFade)" />
+              </mask>
+            </defs>
+
+            {/* Hairline baseline */}
+            <line x1="16" y1="166" x2="1050" y2="166" stroke="#2E3333" strokeWidth="1" />
+
+            {/* Electric lime under-curve wash */}
+            <path
+              d="M 24 134 C 130 130, 190 118, 280 114 C 370 110, 440 94, 540 88 C 650 82, 720 62, 810 68 C 900 74, 960 88, 1044 82 L 1044 166 L 24 166 Z"
+              fill="url(#landingCurveWash)"
+              mask="url(#landingFadeMask)"
+            />
+
+            {/* Crisp electric lime curve */}
+            <path
+              d="M 24 134 C 130 130, 190 118, 280 114 C 370 110, 440 94, 540 88 C 650 82, 720 62, 810 68 C 900 74, 960 88, 1044 82"
+              fill="none"
+              stroke="#C8FF00"
+              strokeWidth="1.9"
+            />
+
+            {/* Milestone 1 flag */}
+            <line x1="250" y1="74" x2="250" y2="115" stroke="#4D504D" strokeWidth="1" />
+            <circle cx="250" cy="115" r="4" fill="#C8FF00" stroke="#050606" strokeWidth="1.6" />
+            <rect
+              x="256"
+              y="64"
+              width="150"
+              height="34"
+              rx="6"
+              fill="#0E1010"
+              stroke="#2E3333"
+              strokeWidth="1"
+            />
+            <text
+              x="266"
+              y="78"
+              fill="#F5F3EF"
+              fontFamily="JetBrains Mono, monospace"
+              fontSize="9"
+              fontWeight="600"
+            >
+              TRACK &amp; RESUME
+            </text>
+            <text
+              x="266"
+              y="91"
+              fill="#9A9891"
+              fontFamily="JetBrains Mono, monospace"
+              fontSize="8"
+            >
+              STEP 01 · CALIBRATE
+            </text>
+
+            {/* Milestone 2 flag */}
+            <line x1="742" y1="24" x2="742" y2="66" stroke="#4D504D" strokeWidth="1" />
+            <circle cx="742" cy="66" r="4" fill="#C8FF00" stroke="#050606" strokeWidth="1.6" />
+            <rect
+              x="748"
+              y="14"
+              width="154"
+              height="34"
+              rx="6"
+              fill="#0E1010"
+              stroke="#2E3333"
+              strokeWidth="1"
+            />
+            <text
+              x="758"
+              y="28"
+              fill="#F5F3EF"
+              fontFamily="JetBrains Mono, monospace"
+              fontSize="9"
+              fontWeight="600"
+            >
+              RUBRIC V2 SCORED
+            </text>
+            <text
+              x="758"
+              y="41"
+              fill="#9A9891"
+              fontFamily="JetBrains Mono, monospace"
+              fontSize="8"
+            >
+              STEP 03 · SERVER HMAC
+            </text>
+
+            {/* Endpoint dot + electric lime pill with obsidian text */}
+            <circle cx="1044" cy="82" r="4.8" fill="#C8FF00" stroke="#050606" strokeWidth="1.6" />
+            <rect x="972" y="46" width="84" height="24" rx="12" fill="#C8FF00" />
+            <text
+              x="1014"
+              y="62"
+              textAnchor="middle"
+              fill="#050606"
+              fontFamily="JetBrains Mono, monospace"
+              fontSize="10"
+              fontWeight="700"
+            >
+              Scorecard
+            </text>
+
+            {/* X-axis stage labels */}
+            <text x="24" y="188" fill="#9A9891" fontFamily="JetBrains Mono, monospace" fontSize="9.5">
+              01 CONFIGURE
+            </text>
+            <text x="310" y="188" fill="#9A9891" fontFamily="JetBrains Mono, monospace" fontSize="9.5">
+              02 DEVICE CHECK
+            </text>
+            <text x="620" y="188" fill="#9A9891" fontFamily="JetBrains Mono, monospace" fontSize="9.5">
+              03 SPEAK OR TYPE
+            </text>
+            <text x="935" y="188" fill="#9A9891" fontFamily="JetBrains Mono, monospace" fontSize="9.5">
+              04 STUDY PLAN
+            </text>
+          </svg>
+        </div>
+      </section>
+
+      {/* ROW 3 — 3-Column Bottom Editorial Band (N° 05, N° 06, N° 07) */}
+      <section className="grid grid-cols-1 lg:grid-cols-12">
+        {/* N° 05 — CALIBRATED PACING BAR */}
+        <div className="lg:col-span-4 p-8 sm:p-10 lg:border-r border-b lg:border-b-0 border-[#1F2222] flex flex-col justify-between gap-6">
+          <div className="space-y-3">
+            <div className="index-label">N° 05 — SESSION PACING</div>
+            <div className="flex items-baseline gap-2.5">
+              <span className="display-numeral text-5xl text-[#F5F3EF]">3–8</span>
+              <span className="font-mono text-[11px] text-[#CBC8C1]">questions · timed or free</span>
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            <div className="h-10 w-full rounded-full border border-[#2E3333] bg-[#0E1010] p-1 flex items-center">
+              <div className="h-full w-3/4 rounded-full iridescent-bar" />
+            </div>
+            <div className="flex justify-between font-mono text-[10px] text-[#9A9891] tabular-nums">
+              <span>EASY 90S</span>
+              <span>MEDIUM 120S</span>
+              <span>HARD 180S</span>
+            </div>
+          </div>
+
+          <p className="text-xs text-[#CBC8C1] leading-relaxed">
+            Every session supports browser voice capture, 1-click answer reset, manual editing, and
+            optional adaptive follow-up questions.
+          </p>
+        </div>
+
+        {/* N° 06 — STUDIO CAPABILITIES */}
+        <div className="lg:col-span-4 p-8 sm:p-10 lg:border-r border-b lg:border-b-0 border-[#1F2222] flex flex-col justify-between gap-5">
+          <div className="flex items-center justify-between">
+            <span className="index-label">N° 06 — CORE CAPABILITIES</span>
+            <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-[#C8FF00] text-[#050606] font-semibold">
+              4 MODULES
+            </span>
+          </div>
+
+          <div className="divide-y divide-[#1F2222] border-y border-[#1F2222] text-xs">
+            <div className="py-3 flex justify-between gap-4">
+              <span className="font-medium text-[#F5F3EF]">Spoken Question Prompter</span>
+              <span className="font-mono text-[10.5px] text-[#9A9891] shrink-0">Skip &amp; Replay</span>
+            </div>
+            <div className="py-3 flex justify-between gap-4">
+              <span className="font-medium text-[#F5F3EF]">Local Camera Preview</span>
+              <span className="font-mono text-[10.5px] text-[#9A9891] shrink-0">Stays in Browser</span>
+            </div>
+            <div className="py-3 flex justify-between gap-4">
+              <span className="font-medium text-[#F5F3EF]">Speech Delivery Metrics</span>
+              <span className="font-mono text-[10.5px] text-[#9A9891] shrink-0">WPM &amp; Fillers</span>
+            </div>
+            <div className="py-3 flex justify-between gap-4">
+              <span className="font-medium text-[#F5F3EF]">Personalised Study Plan</span>
+              <span className="font-mono text-[10.5px] text-[#9A9891] shrink-0">Copy &amp; Print</span>
+            </div>
+          </div>
+
+          <div className="font-mono text-[10.5px] text-[#9A9891]">
+            Export JSON or delete all account data anytime.
+          </div>
+        </div>
+
+        {/* N° 07 — VERIFICATION CERTIFICATE */}
+        <div className="lg:col-span-4 p-8 sm:p-10 flex items-center">
+          <div className="certificate-surface border border-[#2E3333] rounded-2xl p-6 w-full space-y-5">
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <div className="index-label">N° 07 — EVALUATION CERTIFICATE</div>
+                <div className="font-editorial italic text-2xl sm:text-[26px] text-[#F5F3EF] leading-tight">
+                  Rubric v2 verified
                 </div>
-              );
-            })}
+                <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#C8FF00] font-semibold">
+                  SERVER-SIGNED · GOOGLE GEMINI
+                </div>
+              </div>
+
+              <div className="w-13 h-13 rounded-full border border-dashed border-[#F5F3EF]/35 p-1.5 shrink-0 flex items-center justify-center bg-[#050606]">
+                <div className="w-full h-full rounded-full iridescent-orb flex items-center justify-center">
+                  <Check className="w-4 h-4 text-[#050606]" strokeWidth={2.4} />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 pt-3 border-t border-[#1F2222] text-xs">
+              <div>
+                <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#9A9891]">
+                  MODEL ENGINE
+                </div>
+                <div className="font-mono text-[11px] text-[#F5F3EF] font-medium mt-0.5">
+                  Gemini Server API
+                </div>
+              </div>
+              <div>
+                <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#9A9891]">
+                  MEDIA PRIVACY
+                </div>
+                <div className="font-mono text-[11px] text-[#F5F3EF] font-medium mt-0.5">
+                  Zero Video Upload
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-[#1F2222] flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.1em]">
+              <span className="text-[#9A9891]">READY FOR PRACTICE</span>
+              <Link
+                to="/dashboard"
+                className="text-[#C8FF00] font-semibold hover:text-[#F5F3EF] transition-colors inline-flex items-center gap-1"
+              >
+                <span>LAUNCH STUDIO</span>
+                <ArrowUpRight className="w-3 h-3" />
+              </Link>
+            </div>
           </div>
         </div>
       </section>

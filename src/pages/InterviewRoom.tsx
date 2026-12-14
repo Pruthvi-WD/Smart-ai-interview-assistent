@@ -1,423 +1,362 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { useParams, useSearchParams, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  FastForward,
+  Loader2,
   Mic,
   MicOff,
-  Video,
-  ChevronRight,
-  AlertCircle,
-  CheckCircle2,
-  Timer,
-  Loader2,
-  ArrowLeft,
-  ShieldCheck,
-  Activity,
-  FileText,
-  CheckSquare,
-  Sparkles,
-  Volume2,
-  RotateCcw,
-  Trash2,
-  Edit3,
   Play,
-  FastForward,
   RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Timer,
+  Video,
+  Volume2,
 } from "lucide-react";
-import CameraPreview from "@/components/interview/CameraPreview";
-import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
-import { useSpeechSynthesis } from "@/hooks/useSpeechSynthesis";
-import { generateQuestions, evaluateAnswer, type EvaluationResult } from "@/lib/gemini";
-import socket, { connectSocket } from "@/lib/socket";
-import { INTERVIEW_TRACK_NAMES, type DifficultyLevel } from "@/shared/tracks";
-import { motion, AnimatePresence } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
-import { db, handleFirestoreError, OperationType, signInWithGoogle } from "@/lib/firebase";
-import { doc, setDoc, updateDoc, getDoc } from "firebase/firestore";
+import { signInWithGoogle } from "@/lib/firebase";
+import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
+import { useSpeechSynthesis } from "@/hooks/useSpeechSynthesis";
+import { useFillerHint } from "@/hooks/useFillerHint";
+import { useInterviewSession } from "@/hooks/useInterviewSession";
+import CameraPreview from "@/components/interview/CameraPreview";
+import DeviceCheckPanel from "@/components/interview/DeviceCheckPanel";
+import AnswerStudio from "@/components/interview/AnswerStudio";
+import ScoringScreen from "@/components/interview/ScoringScreen";
+import {
+  DEFAULT_QUESTION_COUNTS,
+  DIFFICULTY_TIME_LIMITS,
+  INTERVIEW_TRACK_NAMES,
+  type DifficultyLevel,
+} from "@/shared/tracks";
+import type { InterviewSettings, QuestionItem, ResumeSummary } from "@/shared/schemas";
 
-interface Question {
-  id: string;
-  text: string;
-  type: string;
-}
-
-const NO_ANSWER_EVALUATION: EvaluationResult = {
-  score: 0,
-  feedback: "No answer was given.",
-  strengths: [],
-  weaknesses: ["No answer provided"],
-  improvementTips: [],
-  starMethodCheck: false,
-};
-
-function sanitizeSubject(raw: string | null): string {
-  if (raw && (INTERVIEW_TRACK_NAMES as readonly string[]).includes(raw)) {
-    return raw;
-  }
-  return INTERVIEW_TRACK_NAMES[0];
+interface InterviewRouteState {
+  resumeSummary?: ResumeSummary;
+  retryQuestions?: QuestionItem[];
 }
 
 function sanitizeDifficulty(raw: string | null): DifficultyLevel {
-  if (raw === "easy" || raw === "medium" || raw === "hard") {
-    return raw;
-  }
+  if (raw === "easy" || raw === "medium" || raw === "hard") return raw;
   return "medium";
+}
+
+function sanitizeSubject(raw: string | null, isCustom: boolean): string {
+  const cleaned = (raw || "").trim().slice(0, 120);
+  if (isCustom && cleaned.length >= 2) return cleaned;
+  if (cleaned && (INTERVIEW_TRACK_NAMES as readonly string[]).includes(cleaned)) {
+    return cleaned;
+  }
+  return INTERVIEW_TRACK_NAMES[0];
 }
 
 export default function InterviewRoom() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
 
-  const jobTitle = (searchParams.get("title") || "Software Engineer").slice(0, 100);
-  const jobDesc = (searchParams.get("desc") || "").slice(0, 3000);
-  const subject = sanitizeSubject(searchParams.get("subject"));
-  const difficulty = sanitizeDifficulty(searchParams.get("difficulty"));
+  const routeState = (location.state as InterviewRouteState | null) || null;
+  const initialDifficulty = sanitizeDifficulty(searchParams.get("difficulty"));
+  const initialIsCustomTrack = searchParams.get("customTrack") === "1";
+  const initialSubject = sanitizeSubject(searchParams.get("subject"), initialIsCustomTrack);
+  const initialJobTitle = (searchParams.get("title") || "Software Engineer").slice(0, 100);
+  const initialJobDesc = (searchParams.get("desc") || "").slice(0, 3000);
 
-  const questionTimeLimit = difficulty === "medium" ? 120 : 90;
+  const parsedCount = Number(searchParams.get("count"));
+  const initialQuestionCount =
+    Number.isInteger(parsedCount) && parsedCount >= 3 && parsedCount <= 8
+      ? parsedCount
+      : DEFAULT_QUESTION_COUNTS[initialDifficulty];
 
-  const [questions, setQuestions] = useState<Question[]>([]);
-  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  const [isStarted, setIsStarted] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [evaluations, setEvaluations] = useState<Record<string, EvaluationResult>>({});
-  const [timeLeft, setTimeLeft] = useState(questionTimeLimit);
+  const initialSettings = useMemo<InterviewSettings>(
+    () => ({
+      questionCount: initialQuestionCount,
+      timed: searchParams.get("timed") !== "0",
+      followUpsEnabled: searchParams.get("followups") !== "0",
+      language: searchParams.get("lang") || "en-US",
+      textOnlyMode: false,
+      cameraAnalysisEnabled: false,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  const handleCompleteNavigate = useCallback(
+    (interviewId: string) => {
+      navigate(`/report/${interviewId}`);
+    },
+    [navigate]
+  );
+
+  const {
+    state,
+    currentQuestion,
+    currentQuestionTimeLimit,
+    setPhase,
+    updateSettings,
+    retryInitialize,
+    recordCameraFrame,
+    resetCameraAggregator,
+    submitCurrentAnswer,
+    retryFailedEvaluation,
+    finalizeInterview,
+  } = useInterviewSession({
+    interviewId: id,
+    user,
+    authLoading,
+    initialJobTitle,
+    initialJobDescription: initialJobDesc,
+    initialSubject,
+    initialIsCustomTrack,
+    initialDifficulty,
+    initialSettings,
+    initialResumeSummary: routeState?.resumeSummary,
+    retryQuestions: routeState?.retryQuestions,
+    onCompleteNavigate: handleCompleteNavigate,
+  });
+
+  const [timeLeft, setTimeLeft] = useState(DIFFICULTY_TIME_LIMITS[initialDifficulty]);
+  const [timerAnnouncement, setTimerAnnouncement] = useState("");
   const [isTimerRunning, setIsTimerRunning] = useState(false);
-  const [realtimeFeedback, setRealtimeFeedback] = useState<string | null>(null);
-  const [isEvaluating, setIsEvaluating] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
-  const [activeTab, setActiveTab] = useState<"transcript" | "minutes">("transcript");
+  const [activeTab, setActiveTab] = useState<"transcript" | "notes">("transcript");
   const [isManualEditMode, setIsManualEditMode] = useState(false);
+  const [showVoiceMenu, setShowVoiceMenu] = useState(false);
+
+  const speechLang = state.settings.language || "en-US";
+  const isTimed = state.settings.timed !== false;
+  const textOnlyMode = Boolean(state.settings.textOnlyMode);
+  const cameraAnalysisEnabled = Boolean(state.settings.cameraAnalysisEnabled) && !textOnlyMode;
+
+  const handleSpeechError = useCallback((code: string, message: string) => {
+    toast.warning(message, { duration: 4500 });
+    if (code === "network" || code === "audio-capture" || code === "not-allowed") {
+      setIsManualEditMode(true);
+    }
+  }, []);
+
+  const voiceContextHint = useMemo(() => {
+    const parts = [
+      state.jobTitle ? `Role: ${state.jobTitle}` : "",
+      state.subject ? `Track: ${state.subject}` : "",
+      currentQuestion?.text ? `Question: ${currentQuestion.text.slice(0, 260)}` : "",
+    ].filter(Boolean);
+    return parts.join(". ");
+  }, [state.jobTitle, state.subject, currentQuestion?.text]);
 
   const {
     transcript,
+    confirmedTranscript,
+    interimTranscript,
     isListening,
+    isFinalizing,
+    engineMode,
+    isSupported: speechSupported,
     startListening,
     stopListening,
+    finalizeTranscript,
     clearTranscript,
     setTranscript,
-  } = useSpeechRecognition();
+    getDeliveryMetrics,
+  } = useSpeechRecognition({
+    lang: speechLang,
+    contextHint: voiceContextHint,
+    onError: handleSpeechError,
+  });
 
   const {
     speak,
     stop: stopAiSpeech,
     isSpeaking: isAiSpeaking,
-  } = useSpeechSynthesis();
+    voices,
+    selectedVoice,
+    setSelectedVoice,
+  } = useSpeechSynthesis(speechLang);
+
+  const fillerHint = useFillerHint(transcript, isListening && state.phase === "answering");
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const hasSpokenQuestionRef = useRef<number | null>(null);
-  const handleNextQuestionRef = useRef<() => void>(() => {});
+  const handleNextRef = useRef<() => void>(() => {});
   const signInPromptedRef = useRef(false);
 
-  const loadQuestions = useCallback(async () => {
-    setIsLoading(true);
-    setLoadError(null);
-    try {
-      const generated = await generateQuestions(jobTitle, jobDesc, subject, difficulty);
-      setQuestions(generated);
-      setIsLoading(false);
-    } catch (err) {
-      console.error("Failed to generate questions:", err);
-      const message =
-        err instanceof Error && err.message
-          ? err.message
-          : "Failed to generate interview questions. Please retry.";
-      setLoadError(message);
-      setIsLoading(false);
-      toast.error(message);
-    }
-  }, [jobTitle, jobDesc, subject, difficulty]);
-
-  // Wait for auth loading, prompt sign-in if signed out, otherwise load questions & socket
   useEffect(() => {
     if (authLoading) return;
-
     if (!user) {
-      setIsLoading(false);
       if (!signInPromptedRef.current) {
         signInPromptedRef.current = true;
         toast.info("Please sign in to start");
-        void signInWithGoogle().catch(() => {
-          // User closed or blocked popup; inline Sign In button remains available
-        });
+        void signInWithGoogle().catch(() => {});
       }
       return;
     }
-
     signInPromptedRef.current = false;
-    void loadQuestions();
+  }, [authLoading, user]);
 
-    let mounted = true;
-    void connectSocket().then((connected) => {
-      if (connected && mounted && id) {
-        socket.emit("join-interview", id);
-      }
-    });
-
-    const handleRealtimeFeedback = (feedback: { message?: string }) => {
-      if (!feedback?.message) return;
-      setRealtimeFeedback(feedback.message);
-      setTimeout(() => setRealtimeFeedback(null), 3500);
-    };
-
-    socket.on("realtime-feedback", handleRealtimeFeedback);
-
+  useEffect(() => {
     return () => {
-      mounted = false;
       if (timerRef.current) clearInterval(timerRef.current);
       stopAiSpeech();
-      socket.off("realtime-feedback", handleRealtimeFeedback);
-      socket.disconnect();
+      stopListening();
     };
-  }, [authLoading, user, id, loadQuestions, stopAiSpeech]);
+  }, [stopAiSpeech, stopListening]);
 
-  // Real-time socket filler-word check (server throttles and validates)
   useEffect(() => {
-    if (isListening && transcript && socket.connected && id) {
-      socket.emit("speech-data", { interviewId: id, text: transcript });
-    }
-  }, [transcript, isListening, id]);
-
-  // Countdown Timer
-  useEffect(() => {
-    if (isTimerRunning) {
+    if (isTimerRunning && isTimed) {
       if (timerRef.current) clearInterval(timerRef.current);
       timerRef.current = setInterval(() => {
         setTimeLeft((prev) => {
+          const next = prev - 1;
+          if (next === 10 || (next > 0 && next % 30 === 0)) {
+            setTimerAnnouncement(`${next} seconds remaining.`);
+          }
           if (prev <= 1) {
             if (timerRef.current) clearInterval(timerRef.current);
-            setTimeout(() => handleNextQuestionRef.current(), 0);
+            setTimerAnnouncement("Time is up. Submitting your answer.");
+            setTimeout(() => handleNextRef.current(), 0);
             return 0;
           }
-          return prev - 1;
+          return next;
         });
       }, 1000);
-    } else {
-      if (timerRef.current) clearInterval(timerRef.current);
+    } else if (timerRef.current) {
+      clearInterval(timerRef.current);
     }
 
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [isTimerRunning]);
+  }, [isTimerRunning, isTimed]);
 
-  const readCurrentQuestion = useCallback(
-    (qIndex: number, questionsList: Question[]) => {
-      if (!questionsList || !questionsList[qIndex]) return;
+  const startAnsweringCurrent = useCallback(() => {
+    setPhase("answering");
+    if (isTimed) setIsTimerRunning(true);
+    if (!textOnlyMode && speechSupported && !isManualEditMode) {
+      startListening();
+    }
+  }, [setPhase, isTimed, textOnlyMode, speechSupported, isManualEditMode, startListening]);
 
-      const targetQuestion = questionsList[qIndex];
-      hasSpokenQuestionRef.current = qIndex;
-
+  const presentQuestion = useCallback(
+    (question: QuestionItem, index: number) => {
       setIsTimerRunning(false);
       stopListening();
-      setTimeLeft(questionTimeLimit);
+      clearTranscript();
+      resetCameraAggregator();
+      setIsManualEditMode(textOnlyMode);
 
-      const speechText = `Question ${qIndex + 1}. ${targetQuestion.text}`;
+      const limit = question.parentId ? 60 : DIFFICULTY_TIME_LIMITS[state.difficulty];
+      setTimeLeft(limit);
+      setTimerAnnouncement("");
 
-      speak(speechText, () => {
-        toast.info("Question read aloud. Your response timer has started.", { duration: 2500 });
-        setIsTimerRunning(true);
-        startListening();
+      if (textOnlyMode) {
+        setPhase("answering");
+        if (isTimed) setIsTimerRunning(true);
+        return;
+      }
+
+      setPhase("speaking");
+      const prefix = question.parentId ? "Follow-up question." : `Question ${index + 1}.`;
+      speak(`${prefix} ${question.text}`, () => {
+        toast.info(
+          isTimed
+            ? "Question read aloud. Your response timer has started."
+            : "Question read aloud. Take your time answering.",
+          { duration: 2500 }
+        );
+        startAnsweringCurrent();
       });
     },
-    [questionTimeLimit, speak, startListening, stopListening]
+    [
+      stopListening,
+      clearTranscript,
+      resetCameraAggregator,
+      textOnlyMode,
+      state.difficulty,
+      setPhase,
+      isTimed,
+      speak,
+      startAnsweringCurrent,
+    ]
   );
 
-  const handleReplayQuestion = () => {
-    if (!questions[currentQuestionIndex]) return;
-    readCurrentQuestion(currentQuestionIndex, questions);
+  const handleBeginOrResume = () => {
+    stopAiSpeech();
+    if (!currentQuestion) return;
+    toast.success(
+      state.hasPriorProgress
+        ? `Resuming at question ${state.currentIndex + 1} of ${state.questions.length}.`
+        : `${state.difficulty.toUpperCase()} tier interview started.`
+    );
+    presentQuestion(currentQuestion, state.currentIndex);
   };
 
   const handleSkipSpeech = () => {
     stopAiSpeech();
-    toast.info("Timer and microphone activated.", { duration: 2000 });
-    setIsTimerRunning(true);
-    startListening();
+    toast.info("Ready for your answer.", { duration: 1800 });
+    startAnsweringCurrent();
   };
 
-  const startInterview = async () => {
-    if (!user) {
-      toast.info("Please sign in to start");
-      try {
-        await signInWithGoogle();
-      } catch {
-        toast.error("Please sign in to start your interview session.");
-      }
-      return;
-    }
-
-    if (!id || questions.length === 0) {
-      toast.error("Session initialization failed. Please retry.");
-      return;
-    }
-
-    try {
-      await setDoc(doc(db, "interviews", id), {
-        userId: user.uid,
-        jobTitle,
-        jobDescription: jobDesc,
-        subject,
-        difficulty,
-        createdAt: new Date().toISOString(),
-        status: "pending",
-        questions: questions.map((q) => ({ ...q, answer: "" })),
-      });
-
-      setIsStarted(true);
-      toast.success(`${difficulty.toUpperCase()} tier interview started.`);
-
-      setTimeout(() => {
-        readCurrentQuestion(0, questions);
-      }, 500);
-    } catch (err) {
-      console.error("Error saving interview:", err);
-      try {
-        handleFirestoreError(err, OperationType.WRITE, `interviews/${id}`);
-      } catch {
-        // Logged by handleFirestoreError
-      }
-      toast.error("Failed to initialize session. Check your connection.");
-    }
-  };
-
-  const handleClearAnswer = () => {
-    clearTranscript();
-    toast.success("Recorded answer cleared.");
-  };
-
-  const saveQuestionResult = async (
-    qIndex: number,
-    answerText: string,
-    evaluationData: EvaluationResult
-  ) => {
-    if (!id) return;
-    const interviewDoc = await getDoc(doc(db, "interviews", id));
-    if (!interviewDoc.exists()) return;
-
-    const interviewData = interviewDoc.data();
-    const rawQuestions = interviewData.questions;
-    const currentList = Array.isArray(rawQuestions)
-      ? [...rawQuestions]
-      : typeof rawQuestions === "object" && rawQuestions !== null
-      ? Object.values(rawQuestions)
-      : [];
-
-    currentList[qIndex] = {
-      ...(currentList[qIndex] || questions[qIndex] || {}),
-      answer: answerText,
-      evaluation: evaluationData,
-    };
-
-    await updateDoc(doc(db, "interviews", id), {
-      questions: currentList,
+  const handleReplayQuestion = () => {
+    if (!currentQuestion) return;
+    setIsTimerRunning(false);
+    stopListening();
+    setPhase("speaking");
+    speak(currentQuestion.text, () => {
+      startAnsweringCurrent();
     });
   };
 
+  const handleToggleManualEdit = (nextEdit: boolean) => {
+    if (nextEdit) {
+      stopListening();
+    }
+    setIsManualEditMode(nextEdit);
+  };
+
   const handleNextQuestion = async () => {
-    if (isEvaluating) return;
+    if (state.phase === "submitting" || state.phase === "scoring" || isFinalizing) return;
 
     stopAiSpeech();
     setIsTimerRunning(false);
-    stopListening();
 
-    const currentQuestion = questions[currentQuestionIndex];
-    if (!currentQuestion) return;
+    const finalTranscript = textOnlyMode
+      ? transcript
+      : await finalizeTranscript(voiceContextHint);
 
-    const finalAnswer = transcript.trim().slice(0, 5000);
-    let evaluationToSave: EvaluationResult;
+    const deliveryMetrics = getDeliveryMetrics(finalTranscript);
+    const { nextIndex, insertedFollowUp } = await submitCurrentAnswer(
+      finalTranscript,
+      deliveryMetrics
+    );
 
-    if (finalAnswer.length >= 10) {
-      setIsEvaluating(true);
-      try {
-        evaluationToSave = await evaluateAnswer(
-          currentQuestion.text,
-          finalAnswer,
-          difficulty,
-          subject,
-          jobTitle
-        );
-      } catch (err) {
-        console.error("Evaluation failed:", err);
-        const message =
-          err instanceof Error && err.message
-            ? err.message
-            : "AI response was invalid, please retry";
-        toast.error(message);
-        setIsEvaluating(false);
-        return;
-      } finally {
-        setIsEvaluating(false);
-      }
-    } else {
-      evaluationToSave = NO_ANSWER_EVALUATION;
-      toast.warning("Answer was empty or too short; recorded with a score of 0.");
+    if (insertedFollowUp && nextIndex !== null) {
+      toast.info("Adaptive follow-up question generated (60s).", { duration: 3000 });
+      presentQuestion(insertedFollowUp, nextIndex);
+      return;
     }
 
-    setEvaluations((prev) => ({ ...prev, [currentQuestion.id]: evaluationToSave }));
-
-    try {
-      await saveQuestionResult(currentQuestionIndex, finalAnswer, evaluationToSave);
-    } catch (err) {
-      console.error("Failed to save evaluation to Firestore:", err);
-      toast.error("Could not save answer to your session record.");
-    }
-
-    if (currentQuestionIndex < questions.length - 1) {
-      const nextIdx = currentQuestionIndex + 1;
-      setCurrentQuestionIndex(nextIdx);
-      clearTranscript();
-      setIsManualEditMode(false);
-
-      setTimeout(() => {
-        readCurrentQuestion(nextIdx, questions);
-      }, 400);
-    } else {
-      if (timerRef.current) clearInterval(timerRef.current);
-      if (id) {
-        try {
-          const interviewDoc = await getDoc(doc(db, "interviews", id));
-          if (interviewDoc.exists()) {
-            const interviewData = interviewDoc.data();
-            const rawQuestions = interviewData.questions;
-            const qList = Array.isArray(rawQuestions)
-              ? rawQuestions
-              : typeof rawQuestions === "object" && rawQuestions !== null
-              ? Object.values(rawQuestions)
-              : [];
-
-            const allScores = qList
-              .map((q: any) => q?.evaluation?.score)
-              .filter((s: unknown): s is number => typeof s === "number");
-
-            const avgScore =
-              allScores.length > 0
-                ? Math.round(allScores.reduce((a, b) => a + b, 0) / allScores.length)
-                : 0;
-
-            await updateDoc(doc(db, "interviews", id), {
-              status: "completed",
-              overallScore: avgScore,
-            });
-          }
-        } catch (err) {
-          try {
-            handleFirestoreError(err, OperationType.UPDATE, `interviews/${id}`);
-          } catch {
-            // Logged by handleFirestoreError
-          }
-        }
+    if (nextIndex !== null) {
+      const nextQ = state.questions[nextIndex];
+      if (nextQ) {
+        presentQuestion(nextQ, nextIndex);
       }
-      toast.success("Interview completed! Compiling your scorecard...");
-      setTimeout(() => navigate(`/report/${id}`), 1500);
     }
   };
 
-  handleNextQuestionRef.current = handleNextQuestion;
+  handleNextRef.current = () => {
+    void handleNextQuestion();
+  };
 
   const handleExitInterview = () => {
     stopAiSpeech();
@@ -426,39 +365,46 @@ export default function InterviewRoom() {
     navigate("/dashboard");
   };
 
-  // Auth loading state
+  const handleTestSpeaker = () => {
+    if (isAiSpeaking) {
+      stopAiSpeech();
+      return;
+    }
+    speak("Speaker test complete. Your interview audio is ready.");
+  };
+
   if (authLoading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[85vh] space-y-4 pt-24">
-        <Loader2 className="w-10 h-10 animate-spin text-purple-400" />
-        <p className="text-sm font-bold text-slate-300 font-heading">Checking sign-in status...</p>
+      <div className="flex flex-col items-center justify-center min-h-[65vh] space-y-4">
+        <Loader2 className="w-7 h-7 animate-spin text-[#C8FF00]" />
+        <p className="index-label">Checking sign-in status</p>
       </div>
     );
   }
 
-  // Signed-out state
   if (!user) {
     return (
-      <div className="max-w-xl mx-auto px-4 py-32 text-center space-y-6">
-        <div className="glass-panel-glow rounded-3xl p-8 border border-purple-500/30 space-y-5">
-          <div className="w-16 h-16 rounded-3xl bg-purple-500/20 border border-purple-400/40 flex items-center justify-center mx-auto text-purple-300">
-            <ShieldCheck className="w-8 h-8" />
+      <div className="max-w-lg mx-auto px-6 py-20 text-center">
+        <div className="editorial-card rounded-2xl p-9 space-y-5">
+          <div className="w-12 h-12 rounded-full border border-[#2E3333] bg-[#050606] flex items-center justify-center mx-auto text-[#F5F3EF]">
+            <ShieldCheck className="w-5 h-5" />
           </div>
-          <h1 className="text-2xl font-black text-white font-heading">Sign In Required</h1>
-          <p className="text-sm text-slate-300">
+          <div className="index-label">AUTHENTICATION</div>
+          <h1 className="text-3xl font-editorial italic text-[#F5F3EF]">Sign In Required</h1>
+          <p className="text-xs sm:text-sm text-[#CBC8C1] leading-relaxed">
             Please sign in with Google to generate questions and save your interview scorecard.
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
             <Button
               onClick={() => void signInWithGoogle()}
-              className="glow-btn-primary rounded-2xl px-8 h-12 font-black"
+              className="editorial-btn-primary rounded-full px-7 h-11 text-xs font-semibold cursor-pointer"
             >
               Sign In with Google
             </Button>
             <Button
               variant="outline"
               onClick={() => navigate("/dashboard")}
-              className="glass-panel border-white/10 rounded-2xl px-6 h-12 font-bold text-white"
+              className="editorial-btn-subtle rounded-full px-6 h-11 text-xs font-medium cursor-pointer"
             >
               Back to Dashboard
             </Button>
@@ -468,133 +414,225 @@ export default function InterviewRoom() {
     );
   }
 
-  // Question generation loading state
-  if (isLoading) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[85vh] space-y-6 pt-24">
-        <div className="relative">
-          <motion.div
-            animate={{ rotate: 360 }}
-            transition={{ repeat: Infinity, duration: 2, ease: "linear" }}
-            className="w-20 h-20 border-4 border-emerald-400/20 border-t-emerald-400 rounded-full shadow-[0_0_35px_rgba(16,185,129,0.4)]"
-          />
-          <div className="absolute inset-0 flex items-center justify-center">
-            <Sparkles className="w-8 h-8 text-emerald-400 animate-pulse" />
+  if (state.phase === "loading") {
+    if (state.loadError) {
+      return (
+        <div className="max-w-lg mx-auto px-6 py-20 text-center">
+          <div className="editorial-card rounded-2xl p-9 space-y-5">
+            <div className="w-12 h-12 rounded-full border border-[#FF5A4E]/40 bg-[#FF5A4E]/12 flex items-center justify-center mx-auto text-[#FF7B72]">
+              <AlertCircle className="w-5 h-5" />
+            </div>
+            <div className="index-label">SESSION ERROR</div>
+            <h1 className="text-3xl font-editorial italic text-[#F5F3EF]">
+              Could Not Load Session
+            </h1>
+            <p className="text-xs sm:text-sm text-[#CBC8C1] leading-relaxed">{state.loadError}</p>
+            <div className="flex flex-wrap justify-center gap-3 pt-2">
+              <Button
+                onClick={retryInitialize}
+                className="editorial-btn-primary rounded-full px-7 h-11 text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Retry
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => navigate("/dashboard")}
+                className="editorial-btn-subtle rounded-full px-6 h-11 text-xs font-medium cursor-pointer"
+              >
+                Back to Dashboard
+              </Button>
+            </div>
           </div>
         </div>
-        <div className="text-center space-y-2 max-w-md">
-          <p className="text-2xl font-black text-white font-heading tracking-tight">
-            Generating {difficulty.toUpperCase()} Questions
+      );
+    }
+
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[65vh] space-y-6 px-6 text-center">
+        <div className="w-16 h-16 rounded-full iridescent-orb flex items-center justify-center">
+          <Loader2 className="w-6 h-6 animate-spin text-[#050606]" />
+        </div>
+        <div className="space-y-2 max-w-md">
+          <div className="index-label">PREPARING SESSION</div>
+          <p className="text-3xl font-editorial text-[#F5F3EF]">
+            Calibrating <span className="italic">{state.difficulty}</span> Interview
           </p>
-          <p className="text-xs font-mono text-emerald-400">Track: {subject}</p>
-          <div className="flex items-center justify-center gap-2 text-xs font-semibold text-slate-300 pt-2">
-            <Volume2 className="w-4 h-4 text-emerald-400 animate-bounce" />
-            <span>Preparing question prompts and browser voice playback</span>
-          </div>
+          <p className="text-xs font-mono text-[#C8FF00] font-medium">{state.subject}</p>
+          <p className="text-xs text-[#CBC8C1]">
+            Checking saved progress or generating calibrated role questions...
+          </p>
         </div>
       </div>
     );
   }
 
-  // Question generation error state with Retry button (no silent redirect)
-  if (loadError || questions.length === 0) {
+  if (state.phase === "scoring" || state.phase === "done") {
     return (
-      <div className="max-w-xl mx-auto px-4 py-32 text-center space-y-6">
-        <div className="glass-panel-glow rounded-3xl p-8 border border-rose-500/30 space-y-5">
-          <div className="w-16 h-16 rounded-3xl bg-rose-500/15 border border-rose-400/30 flex items-center justify-center mx-auto text-rose-400">
-            <AlertCircle className="w-8 h-8" />
-          </div>
-          <h1 className="text-2xl font-black text-white font-heading">
-            Could Not Generate Questions
-          </h1>
-          <p className="text-sm text-slate-300 leading-relaxed">
-            {loadError || "No questions were returned. Please try again."}
-          </p>
-          <div className="flex flex-wrap justify-center gap-3 pt-2">
-            <Button
-              onClick={() => void loadQuestions()}
-              className="glow-btn-primary rounded-2xl px-8 h-12 font-black flex items-center gap-2"
-            >
-              <RefreshCw className="w-4 h-4" />
-              Retry
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => navigate("/dashboard")}
-              className="glass-panel border-white/10 rounded-2xl px-6 h-12 font-bold text-white"
-            >
-              Back to Dashboard
-            </Button>
-          </div>
-        </div>
+      <div className="p-6 sm:p-10">
+        <ScoringScreen
+          questions={state.questions}
+          answerStatuses={state.answerStatuses}
+          failedErrors={state.failedErrors}
+          completing={state.completing}
+          completeError={state.completeError}
+          onRetryQuestion={retryFailedEvaluation}
+          onRetryFinalize={() => void finalizeInterview()}
+        />
       </div>
     );
   }
 
-  const currentQ = questions[currentQuestionIndex];
-  const timerPercentage = (timeLeft / questionTimeLimit) * 100;
-  const isTimeCritical = timeLeft <= 20;
+  const timerPercentage =
+    currentQuestionTimeLimit > 0 ? (timeLeft / currentQuestionTimeLimit) * 100 : 0;
+  const isTimeCritical = isTimed && timeLeft <= 20;
+  const evaluatedCount = Object.values(state.answerStatuses).filter((s) => s === "done").length;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-28 pb-16 space-y-6">
-      {/* Top Session Navigation Bar */}
-      <div className="glass-panel px-5 py-3.5 rounded-2xl border border-white/10 flex items-center justify-between shadow-lg">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setShowExitConfirm(true)}
-          className="text-slate-300 hover:text-white font-bold text-xs flex items-center gap-2 hover:bg-white/[0.05] rounded-xl h-9"
-        >
-          <ArrowLeft className="w-4 h-4 text-emerald-400" />
-          Exit Studio
-        </Button>
+    <div className="bg-[#050606] text-[#F5F3EF]">
+      {/* Screen-reader polite timer announcements */}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {timerAnnouncement}
+      </div>
 
-        <div className="flex items-center gap-3">
-          <span className="text-xs font-mono text-slate-400 hidden md:inline-block">{subject}</span>
-          <Badge
-            className={`font-mono text-xs font-bold uppercase px-3 py-1 ${
-              difficulty === "easy"
-                ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                : difficulty === "hard"
-                ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-                : "bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-[0_0_15px_rgba(168,85,247,0.2)]"
-            }`}
-          >
-            {difficulty} Tier
-          </Badge>
+      {/* Top Session Control Strip */}
+      <div className="px-7 sm:px-11 py-4 border-b border-[#1F2222] flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => setShowExitConfirm(true)}
+          className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.1em] text-[#9A9891] hover:text-[#F5F3EF] transition-colors cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Exit Studio
+        </button>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {state.phase !== "intro" && (
+            <div
+              className="hidden md:flex items-center gap-1.5"
+              aria-label="Question evaluation status"
+            >
+              {state.questions.map((q, idx) => {
+                const st = state.answerStatuses[q.id];
+                const isCurrent = idx === state.currentIndex;
+                return (
+                  <span
+                    key={q.id}
+                    title={`Q${idx + 1}: ${st || (isCurrent ? "active" : "upcoming")}`}
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono border tabular-nums ${
+                      st === "done"
+                        ? "bg-[#C8FF00]/12 text-[#C8FF00] border-[#C8FF00]/40 font-semibold"
+                        : st === "evaluating"
+                        ? "bg-[#F5F3EF] text-[#050606] border-[#F5F3EF]"
+                        : st === "failed"
+                        ? "bg-[#FF5A4E]/12 text-[#FF7B72] border-[#FF5A4E]/40"
+                        : isCurrent
+                        ? "bg-[#C8FF00] text-[#050606] border-[#B5E600] font-semibold"
+                        : "bg-[#0E1010] text-[#9A9891] border-[#2E3333]"
+                    }`}
+                  >
+                    Q{idx + 1}
+                    {st === "evaluating" ? "…" : st === "done" ? "✓" : st === "failed" ? "!" : ""}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
+          {!textOnlyMode && voices.length > 0 && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowVoiceMenu((v) => !v)}
+                aria-expanded={showVoiceMenu}
+                aria-label="Choose interviewer voice"
+                className="editorial-btn-subtle rounded-full h-8 px-3 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                Voice
+              </button>
+              {showVoiceMenu && (
+                <div className="absolute right-0 mt-1.5 w-64 max-h-56 overflow-y-auto rounded-xl editorial-card shadow-xl p-1.5 z-40">
+                  {voices.slice(0, 25).map((voice) => (
+                    <button
+                      key={`${voice.name}-${voice.lang}`}
+                      type="button"
+                      onClick={() => {
+                        setSelectedVoice(voice);
+                        setShowVoiceMenu(false);
+                        toast.success(`Voice switched to ${voice.name}`);
+                      }}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                        selectedVoice?.name === voice.name
+                          ? "bg-[#C8FF00] text-[#050606] font-semibold"
+                          : "text-[#F5F3EF] hover:bg-[#151818]"
+                      }`}
+                    >
+                      <div className="truncate">{voice.name}</div>
+                      <div
+                        className={`text-[10px] font-mono ${
+                          selectedVoice?.name === voice.name
+                            ? "text-[#050606]/75"
+                            : "text-[#9A9891]"
+                        }`}
+                      >
+                        {voice.lang}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <span className="text-[11px] font-mono text-[#CBC8C1] hidden lg:inline-block">
+            {state.subject}
+          </span>
+          <span className="font-mono text-[10px] uppercase tracking-[0.1em] px-2.5 py-1 rounded-full border border-[#2E3333] bg-[#0E1010] text-[#F5F3EF] font-medium">
+            {state.difficulty} Tier
+          </span>
         </div>
       </div>
 
-      {/* Exit Confirmation Dialog */}
+      {/* Exit Confirmation Modal */}
       <AnimatePresence>
         {showExitConfirm && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-xl p-4">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#000000]/75 backdrop-blur-xs p-4">
             <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
+              initial={{ scale: 0.96, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="glass-panel-glow border border-emerald-500/40 p-6 sm:p-8 rounded-3xl max-w-md w-full shadow-2xl space-y-5"
+              exit={{ scale: 0.96, opacity: 0 }}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="exit-dialog-title"
+              className="editorial-card p-7 sm:p-8 rounded-2xl max-w-md w-full shadow-2xl space-y-5"
             >
-              <div className="flex items-center gap-3 text-destructive font-black text-lg font-heading">
-                <AlertCircle className="w-6 h-6 shrink-0" />
-                Leave Active Interview Session?
+              <div className="space-y-1">
+                <div className="index-label">CONFIRM EXIT</div>
+                <div
+                  id="exit-dialog-title"
+                  className="text-2xl font-editorial italic text-[#F5F3EF]"
+                >
+                  Leave Active Interview Session?
+                </div>
               </div>
-              <p className="text-sm text-slate-300 leading-relaxed">
-                Are you sure you want to exit? Your already submitted answers remain saved, but the
-                active timer and current question will stop.
+              <p className="text-xs sm:text-sm text-[#CBC8C1] leading-relaxed">
+                Your submitted answers are saved in Firestore and you can resume this session from
+                Session Records at any time.
               </p>
-              <div className="flex justify-end gap-3 pt-2">
+              <div className="flex justify-end gap-2.5 pt-2">
                 <Button
+                  type="button"
                   variant="outline"
                   onClick={() => setShowExitConfirm(false)}
-                  className="rounded-xl font-bold border-white/10 text-white"
+                  className="editorial-btn-subtle rounded-full px-5 h-10 text-xs font-medium cursor-pointer"
                 >
-                  Resume Session
+                  Stay in Session
                 </Button>
                 <Button
-                  variant="destructive"
+                  type="button"
                   onClick={handleExitInterview}
-                  className="rounded-xl font-black"
+                  className="rounded-full px-5 h-10 text-xs font-semibold bg-[#D93829] text-[#F5F3EF] hover:bg-[#B82D20] cursor-pointer"
                 >
                   Exit to Dashboard
                 </Button>
@@ -604,424 +642,346 @@ export default function InterviewRoom() {
         )}
       </AnimatePresence>
 
-      {!isStarted ? (
-        <div className="max-w-3xl mx-auto text-center py-16 px-6 sm:px-10 glass-panel-glow rounded-3xl border border-emerald-500/30 shadow-[0_20px_80px_rgba(0,0,0,0.8)] relative overflow-hidden space-y-8">
-          <div className="absolute -top-24 -right-24 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute -bottom-24 -left-24 w-72 h-72 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
-
-          <motion.div
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="space-y-6 relative z-10"
-          >
-            <div className="w-20 h-20 bg-emerald-500/15 rounded-3xl flex items-center justify-center mx-auto text-emerald-400 border border-emerald-400/40 shadow-[0_0_35px_rgba(16,185,129,0.3)]">
-              <Video className="w-10 h-10" />
+      {/* INTRO + PRE-INTERVIEW DEVICE CHECK */}
+      {state.phase === "intro" ? (
+        <div className="p-8 sm:p-14 max-w-3xl mx-auto space-y-9">
+          <div className="text-center space-y-4">
+            <div className="w-12 h-12 rounded-full border border-[#2E3333] bg-[#0E1010] flex items-center justify-center mx-auto text-[#C8FF00]">
+              <Video className="w-5 h-5" strokeWidth={1.75} />
             </div>
 
-            <div className="space-y-2">
-              <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white font-heading">
-                Ready for your {jobTitle} Evaluation?
-              </h1>
-              <p className="text-sm sm:text-base text-slate-300 max-w-lg mx-auto leading-relaxed">
-                Track: <span className="text-white font-bold">{subject}</span> • Mode:{" "}
-                <span className="text-emerald-400 font-bold uppercase">{difficulty}</span>
-              </p>
-            </div>
+            <div className="index-label">PRE-INTERVIEW CHECKLIST</div>
 
-            {/* Honest Feature Summary Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 max-w-2xl mx-auto pt-2 text-left">
-              <div className="p-4 rounded-2xl glass-panel border border-white/10 flex flex-col justify-between">
-                <div className="flex items-center gap-2 text-emerald-400 font-mono font-bold text-[11px] uppercase">
-                  <Volume2 className="w-4 h-4" />
-                  Voice Prompter
-                </div>
-                <div className="text-sm font-bold text-white mt-1">Spoken Questions</div>
-                <div className="text-[10px] text-muted-foreground mt-0.5">
-                  Timer starts after playback ends
-                </div>
-              </div>
+            <h1 className="text-4xl sm:text-5xl font-editorial text-[#F5F3EF] tracking-tight leading-[1.02]">
+              {state.hasPriorProgress
+                ? `Resume Your ${state.jobTitle} Interview`
+                : `Ready for your ${state.jobTitle} Evaluation?`}
+            </h1>
 
-              <div className="p-4 rounded-2xl glass-panel border border-white/10 flex flex-col justify-between">
-                <div className="flex items-center gap-2 text-teal-400 font-mono font-bold text-[11px] uppercase">
-                  <ShieldCheck className="w-4 h-4" />
-                  Data Handling
-                </div>
-                <div className="text-sm font-bold text-white mt-1">Local Camera Video</div>
-                <div className="text-[10px] text-muted-foreground mt-0.5">
-                  Video stays in browser; answer text is scored by Gemini
-                </div>
-              </div>
-
-              <div className="p-4 rounded-2xl glass-panel border border-white/10 flex flex-col justify-between">
-                <div className="flex items-center gap-2 text-purple-400 font-mono font-bold text-[11px] uppercase">
-                  <Timer className="w-4 h-4" />
-                  {questionTimeLimit}s Limit
-                </div>
-                <div className="text-sm font-bold text-white mt-1">
-                  {questions.length} Questions
-                </div>
-                <div className="text-[10px] text-muted-foreground mt-0.5">
-                  STAR & rubric scoring
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-4">
-              <Button
-                onClick={() => void startInterview()}
-                size="lg"
-                className="glow-btn-primary px-12 py-7 text-lg font-black rounded-2xl shadow-2xl group"
-              >
-                <Play className="w-5 h-5 mr-2 fill-current group-hover:scale-110 transition-transform" />
-                Begin {difficulty.toUpperCase()} Interview →
-              </Button>
-            </div>
-          </motion.div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          {/* Left Column: Video & Controls (7 Cols) */}
-          <div className="lg:col-span-7 space-y-6">
-            <CameraPreview isListening={isListening} />
-
-            {/* Audio & Timer Action Cockpit */}
-            <div className="glass-panel p-5 sm:p-6 rounded-3xl border border-white/10 shadow-2xl space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
-                  <Button
-                    variant={isListening ? "destructive" : "default"}
-                    size="icon"
-                    className={`rounded-2xl w-14 h-14 shadow-lg transition-all ${
-                      isListening ? "ring-4 ring-destructive/30" : "glow-btn-primary"
-                    }`}
-                    onClick={isListening ? stopListening : startListening}
-                    disabled={isAiSpeaking}
-                  >
-                    {isListening ? (
-                      <Mic className="w-6 h-6 animate-pulse" />
-                    ) : (
-                      <MicOff className="w-6 h-6 text-white" />
-                    )}
-                  </Button>
-                  <div>
-                    <div className="text-sm font-bold text-white flex items-center gap-2">
-                      {isAiSpeaking ? (
-                        <span className="text-emerald-400 flex items-center gap-1.5 font-mono">
-                          <Volume2 className="w-4 h-4 animate-bounce" />
-                          Reading Question Aloud...
-                        </span>
-                      ) : isListening ? (
-                        <span className="text-emerald-400 flex items-center gap-1.5 font-mono">
-                          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                          Microphone Capturing Voice
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground font-mono">Microphone Paused</span>
-                      )}
-                    </div>
-                    <div className="text-xs text-muted-foreground mt-0.5">
-                      {isAiSpeaking
-                        ? "Timer starts automatically once question playback ends."
-                        : isListening
-                        ? "Browser speech recognition is transcribing your answer."
-                        : "Click microphone to record or use Edit to type your answer."}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center gap-2.5 glass-panel border border-white/10 px-4 py-2.5 rounded-2xl shadow-inner">
-                    <Timer
-                      className={`w-5 h-5 ${
-                        isTimeCritical ? "text-rose-500 animate-pulse" : "text-emerald-400"
-                      }`}
-                    />
-                    <div className="text-right">
-                      <div
-                        className={`text-2xl font-black font-mono leading-none ${
-                          isTimeCritical ? "text-rose-500" : "text-white"
-                        }`}
-                      >
-                        {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, "0")}
-                      </div>
-                      <div className="text-[9px] uppercase font-mono font-bold text-muted-foreground tracking-wider mt-0.5">
-                        {isAiSpeaking ? "Waiting" : "Remaining"}
-                      </div>
-                    </div>
-                  </div>
-
-                  <Button
-                    onClick={() => void handleNextQuestion()}
-                    disabled={isEvaluating}
-                    className="glow-btn-primary rounded-2xl h-12 px-6 text-sm font-black shadow-lg"
-                  >
-                    {isEvaluating ? (
-                      <>
-                        <Loader2 className="mr-2 w-4 h-4 animate-spin text-white" />
-                        Analyzing...
-                      </>
-                    ) : (
-                      <>
-                        {currentQuestionIndex === questions.length - 1
-                          ? "Submit & Debrief"
-                          : "Next Question"}
-                        <ChevronRight className="ml-1.5 w-4 h-4 text-white" />
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </div>
-
-              <div className="w-full bg-black/40 h-2 rounded-full overflow-hidden border border-white/[0.08]">
-                <motion.div
-                  className={`h-full ${
-                    isTimeCritical
-                      ? "bg-rose-500 shadow-[0_0_15px_rgba(244,63,94,0.5)]"
-                      : isAiSpeaking
-                      ? "bg-emerald-400/50 animate-pulse"
-                      : "bg-gradient-to-r from-emerald-400 via-teal-500 to-purple-400"
-                  }`}
-                  animate={{ width: isAiSpeaking ? "100%" : `${timerPercentage}%` }}
-                  transition={{ duration: 0.3 }}
-                />
-              </div>
-            </div>
-
-            {/* Real-time Filler Word Feedback */}
-            <AnimatePresence>
-              {realtimeFeedback && (
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 10 }}
-                  className="bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 px-5 py-3.5 rounded-2xl flex items-center gap-3 font-semibold text-xs shadow-md"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{realtimeFeedback}</span>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            <p className="text-xs sm:text-sm text-[#CBC8C1] max-w-lg mx-auto leading-relaxed">
+              <span className="font-semibold text-[#F5F3EF]">{state.subject}</span> ·{" "}
+              <span className="uppercase font-mono">{state.difficulty}</span> ·{" "}
+              <span className="font-mono tabular-nums">{state.questions.length} Questions</span> ·{" "}
+              <span className="font-mono tabular-nums">
+                {isTimed ? `${DIFFICULTY_TIME_LIMITS[state.difficulty]}s / Q` : "Untimed"}
+              </span>
+            </p>
           </div>
 
-          {/* Right Column: Question Card & Answer Studio (5 Cols) */}
-          <div className="lg:col-span-5 space-y-6">
-            <div className="glass-panel-glow rounded-3xl border border-emerald-500/30 overflow-hidden relative shadow-2xl p-6 space-y-4">
-              <div className="flex justify-between items-center">
-                <span className="text-xs font-mono font-bold uppercase px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                  Question {currentQuestionIndex + 1} of {questions.length}
-                </span>
-                <span className="text-xs font-mono text-muted-foreground uppercase font-bold">
-                  {currentQ?.type || "Core Competency"}
+          <DeviceCheckPanel
+            speechSupported={speechSupported}
+            cameraAnalysisEnabled={cameraAnalysisEnabled}
+            onToggleCameraAnalysis={(enabled) =>
+              updateSettings({ cameraAnalysisEnabled: enabled })
+            }
+            textOnlyMode={textOnlyMode}
+            onToggleTextOnlyMode={(enabled) =>
+              updateSettings({
+                textOnlyMode: enabled,
+                ...(enabled ? { cameraAnalysisEnabled: false } : {}),
+              })
+            }
+            voices={voices}
+            selectedVoice={selectedVoice}
+            onSelectVoice={setSelectedVoice}
+            onTestSpeaker={handleTestSpeaker}
+            isTestingSpeaker={isAiSpeaking}
+          />
+
+          <div className="flex justify-center pt-2">
+            <Button
+              type="button"
+              onClick={handleBeginOrResume}
+              className="editorial-btn-primary px-9 h-13 text-sm font-semibold rounded-full inline-flex items-center gap-2.5 cursor-pointer"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              <span>
+                {state.hasPriorProgress
+                  ? `Resume Interview (Q${state.currentIndex + 1} of ${state.questions.length})`
+                  : `Begin ${state.difficulty.toUpperCase()} Interview`}
+              </span>
+            </Button>
+          </div>
+        </div>
+      ) : (
+        /* ACTIVE INTERVIEW ROOM — Clean Hairline Two-Column Layout */
+        <div className="grid grid-cols-1 lg:grid-cols-12">
+          {/* Left Column: Camera Preview + Audio & Timer Controls */}
+          <div className="lg:col-span-7 p-7 sm:p-10 lg:border-r border-b lg:border-b-0 border-[#1F2222] space-y-7">
+            {!textOnlyMode ? (
+              <CameraPreview
+                isListening={isListening}
+                analysisEnabled={cameraAnalysisEnabled}
+                onFrameMetrics={recordCameraFrame}
+              />
+            ) : (
+              <div className="editorial-card rounded-2xl p-6 flex items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="index-label">TEXT-ONLY MODE</div>
+                  <div className="text-lg font-editorial text-[#F5F3EF]">
+                    Camera &amp; Microphone Disabled
+                  </div>
+                  <p className="text-xs text-[#CBC8C1]">
+                    Type your responses directly in the Answer Studio panel.
+                  </p>
+                </div>
+                <span className="font-mono text-[10px] uppercase tracking-[0.1em] px-3 py-1 rounded-full bg-[#050606] border border-[#2E3333] text-[#F5F3EF]">
+                  No Media
                 </span>
               </div>
+            )}
 
-              <h2 className="text-xl sm:text-2xl font-heading font-black leading-snug text-white">
-                {currentQ?.text}
-              </h2>
+            {/* Audio & Timer Control Panel */}
+            <div className="editorial-card rounded-2xl p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                {!textOnlyMode ? (
+                  <div className="flex items-center gap-4">
+                    <button
+                      type="button"
+                      aria-label={isListening ? "Pause microphone" : "Start microphone"}
+                      disabled={isAiSpeaking || !speechSupported}
+                      onClick={() => {
+                        if (isListening) {
+                          stopListening();
+                        } else {
+                          setIsManualEditMode(false);
+                          startListening();
+                        }
+                      }}
+                      className={`w-13 h-13 rounded-full flex items-center justify-center transition-all cursor-pointer disabled:opacity-40 ${
+                        isListening
+                          ? "bg-[#D93829] text-[#F5F3EF] ring-4 ring-[#FF5A4E]/25"
+                          : "bg-[#C8FF00] text-[#050606] hover:bg-[#D6FF3D]"
+                      }`}
+                    >
+                      {isListening ? (
+                        <Mic className="w-5 h-5 motion-safe:animate-pulse" />
+                      ) : (
+                        <MicOff className="w-5 h-5" />
+                      )}
+                    </button>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-black/40 border border-white/10">
-                <div className="flex items-center gap-2.5 text-xs font-semibold">
-                  {isAiSpeaking ? (
-                    <div className="flex items-center gap-2 text-emerald-400">
-                      <div className="flex items-center gap-1 h-4">
-                        <span className="soundwave-bar" style={{ animationDelay: "0.1s" }} />
-                        <span className="soundwave-bar" style={{ animationDelay: "0.3s" }} />
-                        <span className="soundwave-bar" style={{ animationDelay: "0.2s" }} />
-                        <span className="soundwave-bar" style={{ animationDelay: "0.4s" }} />
+                    <div>
+                      <div className="text-xs font-mono uppercase tracking-[0.08em] font-semibold">
+                        {isAiSpeaking ? (
+                          <span className="text-[#C8FF00] inline-flex items-center gap-1.5">
+                            <Volume2 className="w-3.5 h-3.5" />
+                            Reading Question Aloud
+                          </span>
+                        ) : isFinalizing ? (
+                          <span className="text-[#C8FF00] inline-flex items-center gap-1.5">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            Verifying Full Audio...
+                          </span>
+                        ) : isListening ? (
+                          <span className="text-[#C8FF00] inline-flex items-center gap-1.5">
+                            <span className="w-2 h-2 rounded-full bg-[#C8FF00] motion-safe:animate-ping" />
+                            {engineMode === "connecting"
+                              ? "Connecting Mic..."
+                              : `Live Capture (${speechLang})`}
+                          </span>
+                        ) : (
+                          <span className="text-[#9A9891]">Microphone Paused</span>
+                        )}
                       </div>
-                      <span className="font-mono font-bold">Reading Question...</span>
+                      <div className="text-xs text-[#CBC8C1] mt-1">
+                        {isAiSpeaking
+                          ? "Timer starts once question playback completes."
+                          : isFinalizing
+                          ? "Checking every spoken word against the full recording."
+                          : isListening
+                          ? "Speak naturally — live streaming + full-audio accuracy verification active."
+                          : "Resume the microphone or click Edit to type your answer."}
+                      </div>
                     </div>
-                  ) : (
-                    <span className="text-slate-300 flex items-center gap-1.5 text-xs font-mono">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                      Question Ready
+                  </div>
+                ) : (
+                  <div className="text-xs font-mono text-[#CBC8C1] inline-flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-[#C8FF00]" />
+                    {isTimed ? "Timed text response" : "Untimed text response"}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-3.5">
+                  {isTimed && (
+                    <div className="flex items-center gap-2.5 bg-[#050606] border border-[#2E3333] px-4 py-2 rounded-full">
+                      <Timer
+                        className={`w-4 h-4 ${
+                          isTimeCritical ? "text-[#FF7B72] motion-safe:animate-pulse" : "text-[#C8FF00]"
+                        }`}
+                      />
+                      <div className="text-right">
+                        <div
+                          className={`text-lg font-mono font-semibold tabular-nums leading-none ${
+                            isTimeCritical ? "text-[#FF7B72]" : "text-[#F5F3EF]"
+                          }`}
+                        >
+                          {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, "0")}
+                        </div>
+                        <div className="text-[9px] uppercase font-mono text-[#9A9891] mt-0.5">
+                          {isAiSpeaking ? "Waiting" : "Remaining"}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <Button
+                    type="button"
+                    onClick={() => void handleNextQuestion()}
+                    disabled={state.phase === "submitting" || isFinalizing}
+                    className="editorial-btn-primary rounded-full h-11 px-6 text-xs font-semibold cursor-pointer"
+                  >
+                    {isFinalizing ? (
+                      <>
+                        <Loader2 className="mr-2 w-3.5 h-3.5 animate-spin" />
+                        Verifying...
+                      </>
+                    ) : state.phase === "submitting" ? (
+                      <>
+                        <Loader2 className="mr-2 w-3.5 h-3.5 animate-spin" />
+                        Saving...
+                      </>
+                    ) : (
+                      <>
+                        {state.currentIndex === state.questions.length - 1
+                          ? "Submit & Score"
+                          : "Next Question"}
+                        <ChevronRight className="ml-1 w-4 h-4" />
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+
+              {isTimed && (
+                <div className="w-full h-3.5 rounded-full border border-[#2E3333] bg-[#050606] p-0.5 overflow-hidden">
+                  <motion.div
+                    className={`h-full rounded-full ${
+                      isTimeCritical ? "bg-[#FF5A4E]" : "iridescent-bar"
+                    }`}
+                    animate={{ width: isAiSpeaking ? "100%" : `${timerPercentage}%` }}
+                    transition={{ duration: 0.3 }}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Client-Side Real-Time Filler Word Hint */}
+            <div aria-live="polite" aria-atomic="true">
+              <AnimatePresence>
+                {fillerHint && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 8 }}
+                    className="bg-[#C8FF00]/12 border border-[#C8FF00]/40 text-[#C8FF00] px-5 py-3.5 rounded-xl flex items-center gap-3 font-medium text-xs"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{fillerHint}</span>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+
+          {/* Right Column: Question Prompt & Answer Studio */}
+          <div className="lg:col-span-5 p-7 sm:p-10 space-y-7">
+            <div className="editorial-card rounded-2xl p-7 space-y-5">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="index-label">
+                    N° {String(state.currentIndex + 1).padStart(2, "0")} /{" "}
+                    {String(state.questions.length).padStart(2, "0")}
+                  </span>
+                  {currentQuestion?.parentId && (
+                    <span className="font-mono text-[10px] uppercase px-2.5 py-0.5 rounded-full iridescent-pill">
+                      Follow-Up · 60s
                     </span>
                   )}
                 </div>
-
-                <div className="flex items-center gap-2">
-                  {isAiSpeaking ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={handleSkipSpeech}
-                      className="rounded-xl text-xs font-mono font-bold h-8 px-3 border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/15 flex items-center gap-1.5"
-                    >
-                      <FastForward className="w-3.5 h-3.5" />
-                      Skip to Answer
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={handleReplayQuestion}
-                      className="rounded-xl text-xs font-mono font-bold h-8 px-3 text-slate-300 hover:text-white hover:bg-white/[0.05] flex items-center gap-1.5"
-                      title="Replay Question Audio"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5 text-emerald-400" />
-                      Replay Audio
-                    </Button>
-                  )}
-                </div>
+                <span className="font-mono text-[10px] uppercase tracking-[0.1em] px-2.5 py-0.5 rounded-full bg-[#050606] border border-[#2E3333] text-[#F5F3EF]">
+                  {currentQuestion?.type || "Technical"}
+                </span>
               </div>
 
-              <div className="flex items-center gap-2 text-xs text-slate-400 bg-white/[0.02] p-3 rounded-2xl border border-white/[0.06]">
-                <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
+              <h2 className="text-2xl sm:text-[26px] font-editorial leading-snug text-[#F5F3EF]">
+                {currentQuestion?.text}
+              </h2>
+
+              {!textOnlyMode && (
+                <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[#050606] border border-[#1F2222]">
+                  <div className="flex items-center gap-2 text-xs font-mono">
+                    {isAiSpeaking ? (
+                      <span className="text-[#C8FF00] font-semibold inline-flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-[#C8FF00] motion-safe:animate-ping" />
+                        Reading Question...
+                      </span>
+                    ) : (
+                      <span className="text-[#F5F3EF] inline-flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#C8FF00]" />
+                        Question Ready
+                      </span>
+                    )}
+                  </div>
+
+                  <div>
+                    {isAiSpeaking ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={handleSkipSpeech}
+                        className="editorial-btn-outline rounded-full text-[11px] font-mono h-8 px-3.5 inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <FastForward className="w-3 h-3" />
+                        Skip to Answer
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={handleReplayQuestion}
+                        className="rounded-full text-[11px] font-mono h-8 px-3 text-[#CBC8C1] hover:text-[#F5F3EF] hover:bg-[#151818] inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        Replay Audio
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-start gap-2.5 text-xs text-[#CBC8C1] bg-[#050606] p-4 rounded-xl border border-[#1F2222]">
+                <Sparkles className="w-4 h-4 text-[#C8FF00] shrink-0 mt-0.5" />
                 <span>
-                  {difficulty === "hard"
+                  {state.difficulty === "hard"
                     ? "Focus on concrete architecture metrics, latency tradeoffs, and failure modes."
-                    : "Structure your response with Situation, Task, Action, and Measurable Results."}
+                    : "Structure your response clearly with context, concrete actions, and measurable outcomes."}
                 </span>
               </div>
             </div>
 
-            {/* Answer Section */}
-            <div className="glass-panel rounded-3xl border border-white/10 shadow-2xl h-[420px] flex flex-col overflow-hidden">
-              <div className="p-4 border-b border-white/[0.08] flex items-center justify-between bg-black/20">
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setActiveTab("transcript")}
-                    className={`text-xs font-mono font-bold px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 ${
-                      activeTab === "transcript"
-                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shadow-sm"
-                        : "text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    Recorded Answer
-                  </button>
-                  <button
-                    onClick={() => setActiveTab("minutes")}
-                    className={`text-xs font-mono font-bold px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 ${
-                      activeTab === "minutes"
-                        ? "bg-purple-500/20 text-purple-300 border border-purple-500/30 shadow-sm"
-                        : "text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    <CheckSquare className="w-3.5 h-3.5" />
-                    Privacy & Notes
-                  </button>
-                </div>
-
-                {activeTab === "transcript" && (
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setIsManualEditMode(!isManualEditMode)}
-                      className="h-8 px-2.5 text-xs text-slate-300 hover:text-white rounded-xl"
-                      title={isManualEditMode ? "Switch to Speech View" : "Edit Answer Manually"}
-                    >
-                      <Edit3 className="w-3.5 h-3.5 mr-1 text-emerald-400" />
-                      {isManualEditMode ? "Voice View" : "Edit"}
-                    </Button>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleClearAnswer}
-                      disabled={!transcript && !isManualEditMode}
-                      className="h-8 px-3 text-xs font-mono font-bold text-rose-400 hover:bg-rose-500/20 border-rose-500/40 bg-rose-500/10 rounded-xl flex items-center gap-1.5 transition-all"
-                      title="Clear everything recorded"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Clear
-                    </Button>
-                  </div>
-                )}
-              </div>
-
-              <ScrollArea className="flex-grow p-6">
-                {activeTab === "transcript" ? (
-                  isManualEditMode ? (
-                    <div className="space-y-3">
-                      <textarea
-                        rows={10}
-                        maxLength={5000}
-                        value={transcript}
-                        onChange={(e) => setTranscript(e.target.value)}
-                        placeholder="Type or edit your answer here..."
-                        className="w-full bg-black/40 border border-white/15 rounded-2xl p-4 text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-emerald-400 resize-none leading-relaxed"
-                      />
-                      <div className="flex justify-between items-center text-xs font-mono text-slate-400 px-1">
-                        <span>Manual editing enabled</span>
-                        <span>
-                          {transcript.split(/\s+/).filter(Boolean).length} words ({transcript.length}
-                          /5000)
-                        </span>
-                      </div>
-                    </div>
-                  ) : transcript ? (
-                    <div className="space-y-4">
-                      <div className="flex items-center justify-between text-xs text-muted-foreground pb-2 border-b border-white/10">
-                        <span className="font-mono font-semibold text-emerald-400 flex items-center gap-1.5">
-                          <Activity className="w-3.5 h-3.5" />
-                          Live Speech Capture
-                        </span>
-                        <span className="font-mono font-bold text-slate-300">
-                          {transcript.split(/\s+/).filter(Boolean).length} Words (
-                          {transcript.length} Chars)
-                        </span>
-                      </div>
-                      <p className="text-base sm:text-lg leading-relaxed text-white font-medium italic">
-                        "{transcript}"
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="h-full flex flex-col items-center justify-center text-center text-muted-foreground py-16 space-y-4">
-                      <div className="w-14 h-14 rounded-2xl bg-white/[0.03] border border-white/10 flex items-center justify-center text-slate-400">
-                        <Mic className="w-7 h-7" />
-                      </div>
-                      <div className="space-y-1 max-w-xs">
-                        <p className="text-sm font-bold text-white font-heading">
-                          No speech recorded yet
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {isAiSpeaking
-                            ? "Question is currently being read aloud..."
-                            : "Speak clearly into your microphone, or click Edit to type your answer."}
-                        </p>
-                      </div>
-                    </div>
-                  )
-                ) : (
-                  <div className="space-y-4 text-xs">
-                    <div className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-2">
-                      <div className="font-bold text-white flex items-center gap-2">
-                        <CheckSquare className="w-4 h-4 text-emerald-400" />
-                        Session Summary Progress:
-                      </div>
-                      <p className="text-slate-400 leading-relaxed">
-                        Evaluated {Object.keys(evaluations).length} of {questions.length} questions
-                        for {subject}. After completion, meeting minutes and follow-up email drafts
-                        are generated in your browser from your saved results.
-                      </p>
-                    </div>
-                    <div className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-2">
-                      <div className="font-bold text-white flex items-center gap-2">
-                        <ShieldCheck className="w-4 h-4 text-purple-400" />
-                        How Your Data Is Handled:
-                      </div>
-                      <ul className="text-slate-400 leading-relaxed space-y-1.5 list-disc pl-4">
-                        <li>
-                          Camera video never leaves your browser. Face detection runs locally in the
-                          browser.
-                        </li>
-                        <li>
-                          Speech-to-text uses your browser&apos;s built-in speech recognition (in
-                          Chrome, audio may be processed by the browser vendor&apos;s speech
-                          service).
-                        </li>
-                        <li>
-                          The text of your answers is sent to our server and to Google Gemini for
-                          scoring.
-                        </li>
-                      </ul>
-                    </div>
-                  </div>
-                )}
-              </ScrollArea>
-            </div>
+            <AnswerStudio
+              activeTab={activeTab}
+              onChangeTab={setActiveTab}
+              isManualEditMode={isManualEditMode}
+              onToggleManualEdit={handleToggleManualEdit}
+              textOnlyMode={textOnlyMode}
+              transcript={transcript}
+              confirmedTranscript={confirmedTranscript}
+              interimTranscript={interimTranscript}
+              isFinalizing={isFinalizing}
+              onChangeTranscript={setTranscript}
+              onClearAnswer={() => {
+                clearTranscript();
+                toast.success("Recorded answer cleared.");
+              }}
+              isAiSpeaking={isAiSpeaking}
+              evaluatedCount={evaluatedCount}
+              totalQuestions={state.questions.length}
+              subject={state.subject}
+            />
           </div>
         </div>
       )}

@@ -1,21 +1,48 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
     // ===============================================================
     // Helper Functions
     // ===============================================================
-    
-    function isAuthenticated() {
+
+    function isSignedIn() {
       return request.auth != null;
     }
-    
+
     function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
+      return isSignedIn() && request.auth.uid == userId;
     }
-    
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSha256Hex(sig) {
+      return sig is string && sig.size() == 64 && sig.matches('^[a-f0-9]{64}$');
+    }
+
     function isValidEmail(email) {
-      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+      return email is string && email.size() <= 254 &&
+             email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isInterviewOwner(interviewId) {
+      return exists(/databases/$(database)/documents/interviews/$(interviewId)) &&
+             get(/databases/$(database)/documents/interviews/$(interviewId)).data.userId == request.auth.uid;
     }
 
     // ===============================================================
@@ -24,50 +51,178 @@ service cloud.firestore {
 
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+             data.keys().hasOnly([
+               'uid', 'email', 'displayName', 'photoURL',
+               'createdAt', 'goalScore', 'savedResumeSummary',
+               'totalInterviews', 'averageScore'
+             ]) &&
              data.uid == request.auth.uid &&
              isValidEmail(data.email) &&
-             (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() < 200)) &&
-             (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() < 1000)) &&
-             (!('totalInterviews' in data) || data.totalInterviews is number) &&
-             (!('averageScore' in data) || data.averageScore is number);
+             data.createdAt is string && data.createdAt.size() <= 64 &&
+             (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 200)) &&
+             (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 1000)) &&
+             (!('goalScore' in data) || (data.goalScore is number && data.goalScore >= 50 && data.goalScore <= 100)) &&
+             (!('savedResumeSummary' in data) || data.savedResumeSummary == null || data.savedResumeSummary is map);
     }
 
     function isValidInterview(data) {
-      return data.keys().hasAll(['userId', 'jobTitle', 'createdAt', 'status']) &&
+      return data.keys().hasAll(['userId', 'jobTitle', 'subject', 'difficulty', 'createdAt', 'status']) &&
+             data.keys().hasOnly([
+               'userId', 'jobTitle', 'jobDescription', 'subject', 'isCustomTrack',
+               'difficulty', 'createdAt', 'status', 'overallScore', 'completionSignature',
+               'questions', 'settings', 'resumeSummary', 'followUpsEnabled'
+             ]) &&
              data.userId == request.auth.uid &&
-             data.jobTitle is string && data.jobTitle.size() > 0 && data.jobTitle.size() < 200 &&
-             (!('jobDescription' in data) || (data.jobDescription is string && data.jobDescription.size() < 10000)) &&
-             (!('subject' in data) || (data.subject is string && data.subject.size() < 200)) &&
-             (!('difficulty' in data) || (data.difficulty in ['easy', 'medium', 'hard'])) &&
+             data.jobTitle is string && data.jobTitle.size() >= 1 && data.jobTitle.size() <= 120 &&
+             data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 120 &&
+             data.difficulty in ['easy', 'medium', 'hard'] &&
+             data.createdAt is string && data.createdAt.size() <= 64 &&
              data.status in ['pending', 'completed'] &&
-             (!('overallScore' in data) || data.overallScore is number) &&
-             (!('questions' in data) || (data.questions is list && data.questions.size() <= 50));
+             (!('jobDescription' in data) || (data.jobDescription is string && data.jobDescription.size() <= 3000)) &&
+             (!('isCustomTrack' in data) || data.isCustomTrack is bool) &&
+             (!('followUpsEnabled' in data) || data.followUpsEnabled is bool) &&
+             (!('overallScore' in data) || (data.overallScore is number && data.overallScore >= 0 && data.overallScore <= 100)) &&
+             (!('completionSignature' in data) || isValidSha256Hex(data.completionSignature)) &&
+             (!('questions' in data) || (data.questions is list && data.questions.size() <= 25)) &&
+             (!('settings' in data) || data.settings is map) &&
+             (!('resumeSummary' in data) || data.resumeSummary == null || data.resumeSummary is map);
+    }
+
+    function isValidAnswer(data) {
+      return data.keys().hasAll(['questionId', 'text', 'status', 'updatedAt']) &&
+             data.keys().hasOnly([
+               'questionId', 'text', 'metrics', 'evaluation', 'evaluationSignature',
+               'status', 'updatedAt'
+             ]) &&
+             isValidId(data.questionId) &&
+             data.text is string && data.text.size() <= 5000 &&
+             data.status in ['submitted', 'evaluating', 'done', 'failed'] &&
+             data.updatedAt is string && data.updatedAt.size() <= 64 &&
+             (!('metrics' in data) || data.metrics is map) &&
+             (!('evaluation' in data) || data.evaluation is map) &&
+             (!('evaluationSignature' in data) || isValidSha256Hex(data.evaluationSignature));
+    }
+
+    function isValidUsage(data, usageId) {
+      return data.keys().hasAll(['uid', 'date', 'count', 'updatedAt']) &&
+             data.keys().hasOnly(['uid', 'date', 'count', 'updatedAt']) &&
+             data.uid == request.auth.uid &&
+             data.date is string && data.date.matches('^[0-9]{8}$') &&
+             usageId == (request.auth.uid + '_' + data.date) &&
+             data.count is int && data.count >= 1 && data.count <= 500 &&
+             data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
     // ===============================================================
-    // Rules
+    // Collection Rules
     // ===============================================================
 
     match /users/{userId} {
-      allow read: if isOwner(userId);
-      allow create: if isOwner(userId) && isValidUser(request.resource.data);
-      allow update: if isOwner(userId) && isValidUser(request.resource.data) && 
-                      request.resource.data.uid == resource.data.uid &&
-                      request.resource.data.createdAt == resource.data.createdAt;
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUser(incoming()) &&
+                      !('totalInterviews' in incoming()) &&
+                      !('averageScore' in incoming());
+      allow update: if isValidId(userId) && isOwner(userId) && isValidUser(incoming()) &&
+                      incoming().uid == existing().uid &&
+                      incoming().createdAt == existing().createdAt &&
+                      incoming().diff(existing()).affectedKeys().hasOnly([
+                        'displayName', 'photoURL', 'goalScore', 'savedResumeSummary'
+                      ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
     }
 
     match /interviews/{interviewId} {
-      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
-      allow create: if isAuthenticated() && isValidInterview(request.resource.data);
-      allow update: if isAuthenticated() && resource.data.userId == request.auth.uid && 
-                      isValidInterview(request.resource.data) &&
-                      request.resource.data.userId == resource.data.userId &&
-                      request.resource.data.createdAt == resource.data.createdAt;
-      allow delete: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow get: if isValidId(interviewId) && isSignedIn() &&
+                    (resource == null || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+
+      // Client may create only pending interviews without forged score or completion signature
+      allow create: if isValidId(interviewId) &&
+                      isSignedIn() &&
+                      isValidInterview(incoming()) &&
+                      incoming().status == 'pending' &&
+                      !('overallScore' in incoming()) &&
+                      !('completionSignature' in incoming());
+
+      // Terminal-state locked once completed; updates are action-restricted
+      allow update: if isValidId(interviewId) &&
+                      isSignedIn() &&
+                      isValidInterview(incoming()) &&
+                      existing().userId == request.auth.uid &&
+                      incoming().userId == existing().userId &&
+                      incoming().createdAt == existing().createdAt &&
+                      existing().status == 'pending' && (
+                        // Action 1: append follow-up child question while session is pending
+                        (incoming().status == 'pending' &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['questions'])) ||
+                        // Action 2: persist server-signed completion envelope (HMAC verified by /api/interviews/:id/verify)
+                        (incoming().status == 'completed' &&
+                         'overallScore' in incoming() &&
+                         'completionSignature' in incoming() &&
+                         isValidSha256Hex(incoming().completionSignature) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'status', 'overallScore', 'completionSignature'
+                         ]))
+                      );
+
+      allow delete: if isValidId(interviewId) && isSignedIn() && existing().userId == request.auth.uid;
+
+      match /answers/{questionId} {
+        allow get: if isValidId(interviewId) && isValidId(questionId) &&
+                      isSignedIn() && isInterviewOwner(interviewId);
+        allow list: if isValidId(interviewId) && isSignedIn() && isInterviewOwner(interviewId);
+
+        // Client may create an answer with text/metrics/status only — never with an evaluation
+        allow create: if isValidId(interviewId) && isValidId(questionId) &&
+                        isSignedIn() &&
+                        isValidAnswer(incoming()) &&
+                        incoming().questionId == questionId &&
+                        incoming().status in ['submitted', 'evaluating', 'failed'] &&
+                        !('evaluation' in incoming()) &&
+                        !('evaluationSignature' in incoming()) &&
+                        isInterviewOwner(interviewId);
+
+        // Client may update answer text/status, or store a server-signed evaluation envelope
+        allow update: if isValidId(interviewId) && isValidId(questionId) &&
+                        isSignedIn() &&
+                        isValidAnswer(incoming()) &&
+                        incoming().questionId == existing().questionId &&
+                        isInterviewOwner(interviewId) && (
+                          (incoming().status in ['submitted', 'evaluating', 'failed'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'text', 'metrics', 'status', 'updatedAt'
+                           ])) ||
+                          (incoming().status == 'done' &&
+                           'evaluation' in incoming() &&
+                           'evaluationSignature' in incoming() &&
+                           isValidSha256Hex(incoming().evaluationSignature) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'evaluation', 'evaluationSignature', 'status', 'updatedAt'
+                           ]))
+                        );
+
+        allow delete: if isValidId(interviewId) && isValidId(questionId) &&
+                         isSignedIn() && isInterviewOwner(interviewId);
+      }
+    }
+
+    match /usage/{usageId} {
+      allow get: if isValidId(usageId) && isSignedIn() &&
+                    usageId.matches('^' + request.auth.uid + '_[0-9]{8}$');
+      allow create: if isValidId(usageId) && isSignedIn() &&
+                      isValidUsage(incoming(), usageId) &&
+                      incoming().count == 1;
+      allow update: if isValidId(usageId) && isSignedIn() &&
+                      isValidUsage(incoming(), usageId) &&
+                      incoming().uid == existing().uid &&
+                      incoming().date == existing().date &&
+                      incoming().count == existing().count + 1 &&
+                      incoming().diff(existing()).affectedKeys().hasOnly(['count', 'updatedAt']);
+      allow delete: if false;
     }
 
     match /test/connection {
-      allow read: if true;
+      allow get: if true;
     }
   }
 }
